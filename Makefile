@@ -119,7 +119,7 @@ test-unit-botservice: test-unit-deps
 # `make test-unit` / `make test-all` on a machine that does not have it.
 test-unit-visiobotservice:
 	@if command -v uv >/dev/null 2>&1; then \
-		cd VisioBotService && uv run pytest -q; \
+		cd VisioBotService && uv run --with pytest --with pytest-asyncio pytest -q; \
 	else \
 		echo "==> SKIP VisioBotService tests: 'uv' not found (install: https://docs.astral.sh/uv/)"; \
 	fi

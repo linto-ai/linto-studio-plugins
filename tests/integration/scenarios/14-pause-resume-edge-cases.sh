@@ -75,7 +75,8 @@ post_a=$(harness::get_session "${session_a}" | jq -r '.status // empty')
 
 # Allow MQTT round-trip then check no resumed event was published.
 sleep 2
-resumed_count_a=$(grep -c . "${RESUMED_LOG_A}" 2>/dev/null || echo 0)
+resumed_count_a=$(grep -c . "${RESUMED_LOG_A}" 2>/dev/null) || true
+resumed_count_a=${resumed_count_a:-0}
 if [[ "${resumed_count_a}" -gt 0 ]]; then
     kill "${stream_a}" 2>/dev/null || true
     rm -f "${RESUMED_LOG_A}"
@@ -172,7 +173,8 @@ harness::assert_status "${session_c}" "paused" 15 \
 
 # Drain the broker for a couple of seconds so any second event can land.
 sleep 3
-paused_event_count_c=$(grep -c "\"id\":\"${session_c}\"" "${PAUSED_LOG_C}" 2>/dev/null || echo 0)
+paused_event_count_c=$(grep -c "\"id\":\"${session_c}\"" "${PAUSED_LOG_C}" 2>/dev/null) || true
+paused_event_count_c=${paused_event_count_c:-0}
 # The contract is "at most one event for the same session" — the second
 # PUT /pause hits the idempotent branch (status already paused) and must
 # NOT publish a duplicate.

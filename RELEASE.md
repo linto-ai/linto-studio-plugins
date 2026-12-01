@@ -1,3 +1,44 @@
+# 1.6.0
+
+_2026_12_01_
+
+- VisioBotService (new native LiveKit bot for LinTO Meet / Visio)
+  - Python LiveKit agent piloted over MQTT, no Chromium: joins the room hidden, streams each participant's microphone to a Transcriber and republishes the live captions into the room as LiveKit transcription segments
+  - Joins with a per-room token minted by Meet and fails closed without it; the token is scrubbed from every Session-API read path and protected on `PUT`/`PATCH`
+  - Subscribes to microphones only (screen shares are ignored), auto-leaves an empty room, survives Transcriber WS reconnects
+  - New `studio-plugins-visio-botservice` image, wired into compose, the Makefile and the CI image build
+- Scheduler bot routing
+  - New `visio-native` capability with an ordered provider fallback per requested provider (`BOT_PROVIDER_FALLBACK_<PROVIDER>`, e.g. `visio-native,visio`)
+  - A `-native` capability is gated on a per-session signal and a join token (`SESSION_GATED_CAPABILITIES`): without them the session goes to the web bot
+- Streaming
+  - Streams are addressed by a private session id, never by the public one (migration `20260914000000-add-session-private-id`)
+  - Per-stream ingest for the native bot: per-stream diarization, tagged-frame demux, recording split per stream, stream order kept across reconnections and overlapping stops
+  - Recovery of a wedged SRT receive socket
+- Session end
+  - `sessions/ended` is published once the captions are stored, exactly once, and owed durably by the Scheduler (migrations `20261012000000-add-session-ended-notice` and `20261013000000-session-ended-notice-claim`)
+  - `PUT /v1/sessions/{id}/stop` with `waitFinal` documented as the storing stop
+  - Kept audio: one raw file per stream, saved in order; orphan files are swept from their session's end, never a file in use
+- BotService
+  - BigBlueButton: joins from Greenlight 3 and direct links, admitted on the meeting audio, leaves only on evidence that the meeting ended
+  - Speaker attribution: unattributed speech per unmapped SFU track, never named after the previous speaker; speaker events tagged with their track and with whether they lead or lag the speech
+  - Memory ceiling applied to the whole process tree as the OOM killer weighs it (`BOTSERVICE_MAX_RSS_MB` defaults to 85% of the memory limit)
+  - Manifest rules can run only while the page shows a selector; the domain allowlist follows the meeting page to another host
+  - Fixes on LiveKit subscriptions, Jitsi polling, bot start/stop races and disposal
+- Transcriber
+  - Silero VAD watchdog for vLLM realtime (`ASR_VAD_WATCHDOG`) and recovery when vLLM ends the realtime session
+  - No provider diarization when the speaker comes from the meeting; live speaker on partials, majority speaker on finals
+  - WS text frames and JSON control messages are never fed to the ASR; Amazon results arriving after `stop()` are dropped
+- Translator
+  - Subtitle banner pacing (`BANNER_CPS`) and a live-tail mode
+- Security
+  - Bot routes scoped to the organization given by Studio
+  - `POST /sessions/purge` scoped to the organization of the body; `PUT /sessions/:id` only writes the channel columns meant to be written
+  - The bot URL SSRF guard resolves DNS names (development allowlist available); provider secrets are kept out of the logs
+  - The RTMP publish path is never interpolated into the GStreamer pipeline
+- Infrastructure
+  - Node base images upgraded from 22 to 26
+  - studio-websocket removed from the compose files (merged into studio-api)
+
 # 1.5.0
 
 _2026_06_25_

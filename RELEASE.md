@@ -26,6 +26,10 @@ _2026_12_01_
   - Fixes on LiveKit subscriptions, Jitsi polling, bot start/stop races and disposal
 - Transcriber
   - Silero VAD watchdog for vLLM realtime (`ASR_VAD_WATCHDOG`) and recovery when vLLM ends the realtime session
+  - vLLM realtime startup: the arming commit is sent once the session is configured, audio received before it is buffered instead of dropped (`ASR_PRE_ARM_BUFFER_MAX_MS`), an armed session that never returns text is reconnected (`ASR_WATCHDOG_NO_RESULT_MS`, `ASR_WATCHDOG_MAX_RETRIES`)
+  - Constant audio rate to vLLM Voxtral over WebSocket: gaps are filled with a faint noise floor instead of digital zeros (`ASR_SILENCE_KEEPALIVE_MS`, `ASR_SILENCE_DITHER_AMP`)
+  - Mute watchdog removed: it restarted quiet or noisy sessions that were still transcribing
+  - Language detection on a rolling window of the recent transcript instead of each short segment (`ASR_LANG_WINDOW_CHARS`)
   - No provider diarization when the speaker comes from the meeting; live speaker on partials, majority speaker on finals
   - WS text frames and JSON control messages are never fed to the ASR; Amazon results arriving after `stop()` are dropped
 - Translator

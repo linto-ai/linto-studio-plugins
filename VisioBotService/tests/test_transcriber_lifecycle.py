@@ -294,6 +294,66 @@ def test_retries_go_on_until_the_window_has_elapsed():
     print("OK the reconnects go on past the retries until the window has elapsed")
 
 
+def test_a_transcriber_that_acks_then_closes_is_given_up():
+    dialer = _Dialer()
+    reasons = []
+    buf = io.StringIO()
+
+    async def drive():
+        stream = _fast_stream(per_stream=True)
+        stream.reconnect_retries = 2
+        stream.reconnect_window_ms = 0
+        stream.stable_ms = 200
+        stream.on_failure = lambda reason: reasons.append(reason)
+        task = asyncio.create_task(stream.connect())
+        assert await _wait_for(lambda: dialer.sockets)
+        dialer.sockets[0].push(_ack_frame(per_stream=True))
+        await task
+        served = 0
+        while not reasons and served < 10:
+            dialer.sockets[-1].end()
+            count = len(dialer.sockets)
+            if not await _wait_for(lambda: len(dialer.sockets) > count or reasons, timeout=1.0):
+                break
+            if len(dialer.sockets) > count:
+                dialer.sockets[-1].push(_ack_frame(per_stream=True))
+                assert await _wait_for(lambda: stream.ready is True)
+                served += 1
+        await stream.close()
+        return served
+
+    with redirect_stdout(buf):
+        served = _with_dialer(dialer, drive)
+    assert reasons == ["transcriber-unreachable"], f"{reasons} after {served} acked reconnects"
+    assert served == 2, served
+    print("OK a transcriber that acks then closes each stream is given up")
+
+
+def test_a_reconnected_stream_that_held_resets_the_backoff():
+    dialer = _Dialer()
+    buf = io.StringIO()
+
+    async def drive():
+        stream = _fast_stream(per_stream=True)
+        stream.stable_ms = 30
+        task = asyncio.create_task(stream.connect())
+        assert await _wait_for(lambda: dialer.sockets)
+        dialer.sockets[0].push(_ack_frame(per_stream=True))
+        await task
+        dialer.sockets[0].end()
+        assert await _wait_for(lambda: len(dialer.sockets) > 1)
+        dialer.sockets[1].push(_ack_frame(per_stream=True))
+        assert await _wait_for(lambda: stream.ready is True)
+        assert stream._reconnect_attempts == 1, "an ack alone is no sign that the stream holds"
+        assert await _wait_for(lambda: stream._reconnect_attempts == 0, timeout=1.0)
+        assert stream._outage_since is None
+        await stream.close()
+
+    with redirect_stdout(buf):
+        _with_dialer(dialer, drive)
+    print("OK a reconnected stream that held resets the backoff")
+
+
 def test_error_reply_fails_the_handshake_immediately():
     dialer = _Dialer()
     buf = io.StringIO()
@@ -532,6 +592,8 @@ _TESTS = [
     test_reconnect_honours_the_new_grant_and_drops_stale_audio,
     test_exhausted_retries_report_the_failure,
     test_retries_go_on_until_the_window_has_elapsed,
+    test_a_transcriber_that_acks_then_closes_is_given_up,
+    test_a_reconnected_stream_that_held_resets_the_backoff,
     test_error_reply_fails_the_handshake_immediately,
     test_send_queue_is_bounded_and_sheds_mixed_first,
     test_control_frames_are_never_dropped,

@@ -84,6 +84,7 @@ VISIOBOT_WS_RECONNECT_RETRIES=3 # 0 disables reconnect (a close is then immediat
 VISIOBOT_WS_RECONNECT_BASE_MS=1000 # first backoff; doubles per attempt, + full jitter
 VISIOBOT_WS_RECONNECT_MAX_DELAY_MS=15000 # cap of the backoff, before its jitter
 VISIOBOT_WS_RECONNECT_WINDOW_MS=120000 # give up only once there has been no Transcriber stream for this long (ms)
+VISIOBOT_WS_STABLE_MS=10000 # a reconnected stream resets the backoff once it has held this long (ms)
 # Send-queue depth (frames) held while the socket is down. Bounded on purpose: an
 # unbounded queue with no consumer grows RSS without limit. On overflow the oldest
 # MIXED recording frame is dropped first (a shorter archive beats lost captions), then

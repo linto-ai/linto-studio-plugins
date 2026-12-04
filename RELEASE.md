@@ -20,6 +20,7 @@ _2026_12_04_
   - A bot that ends on a runtime error (page crash, audio lost), on `transcriber-unreachable` or with its browser asks the Scheduler to delete its Bot row, as `join-timeout` does: the row stayed, and Studio showed a bot that had left. `join-failed` keeps its row, which the Scheduler re-routes a native bot from
 - VisioBotService
   - A bot gives up on the transcriber only after 2 minutes without a stream (`VISIOBOT_WS_RECONNECT_WINDOW_MS`), its backoff capped at 15 s before jitter (`VISIOBOT_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it within 7 to 14 s, as on the BotService (#46)
+  - A reconnect resets the backoff once its stream has held 10 s (`VISIOBOT_WS_STABLE_MS`), not on its ack: a transcriber that acked then closed each stream kept the bot reconnecting forever (#46)
 
 # 1.6.0
 

@@ -68,6 +68,7 @@ VISIOBOT_WS_RECONNECT_RETRIES=3 # reconnect attempts on a Transcriber WS close (
 VISIOBOT_WS_RECONNECT_BASE_MS=1000 # first backoff; doubles per attempt, + full jitter
 VISIOBOT_WS_RECONNECT_MAX_DELAY_MS=15000 # cap of the backoff, before its jitter
 VISIOBOT_WS_RECONNECT_WINDOW_MS=120000 # give up only once there has been no Transcriber stream for this long (ms)
+VISIOBOT_WS_STABLE_MS=10000 # a reconnected stream resets the backoff once it has held this long (ms)
 VISIOBOT_WS_MAX_QUEUE_FRAMES=500 # bounded send queue while the socket is down
 
 # Audio streaming configuration

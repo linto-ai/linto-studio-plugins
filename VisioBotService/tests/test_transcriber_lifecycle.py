@@ -246,6 +246,7 @@ def test_exhausted_retries_report_the_failure():
     async def drive():
         stream = _fast_stream(per_stream=True)
         stream.reconnect_retries = 2
+        stream.reconnect_window_ms = 0
         stream.on_failure = lambda reason: reasons.append(reason)
         task = asyncio.create_task(stream.connect())
         assert await _wait_for(lambda: dialer.sockets)
@@ -261,6 +262,36 @@ def test_exhausted_retries_report_the_failure():
         _with_dialer(dialer, drive)
     assert reasons == ["transcriber-unreachable"], reasons
     print("OK exhausted reconnect retries surface a bot-error reason")
+
+
+def test_retries_go_on_until_the_window_has_elapsed():
+    dialer = _Dialer(fail_after=2)
+    reasons = []
+    buf = io.StringIO()
+
+    async def drive():
+        stream = _fast_stream(per_stream=True)
+        stream.reconnect_retries = 2
+        stream.reconnect_window_ms = 300
+        stream.reconnect_max_delay_ms = 20
+        stream.on_failure = lambda reason: reasons.append(reason)
+        task = asyncio.create_task(stream.connect())
+        assert await _wait_for(lambda: dialer.sockets)
+        dialer.sockets[0].push(_ack_frame(per_stream=True))
+        await task
+        started = time.monotonic()
+        dialer.sockets[0].end()
+        assert await _wait_for(lambda: reasons, timeout=3.0), "on_failure never fired"
+        elapsed = time.monotonic() - started
+        await stream.close()
+        return elapsed
+
+    with redirect_stdout(buf):
+        elapsed = _with_dialer(dialer, drive)
+    assert reasons == ["transcriber-unreachable"], reasons
+    assert dialer.attempts > 3, f"{dialer.attempts} dials: no more than the 2 retries"
+    assert elapsed >= 0.3, f"gave up after {elapsed:.2f}s, within the window"
+    print("OK the reconnects go on past the retries until the window has elapsed")
 
 
 def test_error_reply_fails_the_handshake_immediately():
@@ -500,6 +531,7 @@ _TESTS = [
     test_peer_close_clears_state_and_reconnects,
     test_reconnect_honours_the_new_grant_and_drops_stale_audio,
     test_exhausted_retries_report_the_failure,
+    test_retries_go_on_until_the_window_has_elapsed,
     test_error_reply_fails_the_handshake_immediately,
     test_send_queue_is_bounded_and_sheds_mixed_first,
     test_control_frames_are_never_dropped,

@@ -116,6 +116,8 @@ VISIOBOT_PUBLISH_NATIVE_SUBS=true # republish captions into the room as native
 # Transcriber WS ingest resilience (mirrors BOTSERVICE_WS_RECONNECT_* on the web bot):
 VISIOBOT_WS_RECONNECT_RETRIES=3 # max reconnect attempts after a socket close (0 = fatal)
 VISIOBOT_WS_RECONNECT_BASE_MS=1000 # first backoff; doubles per attempt, + full jitter
+VISIOBOT_WS_RECONNECT_MAX_DELAY_MS=15000 # cap of the backoff, before its jitter
+VISIOBOT_WS_RECONNECT_WINDOW_MS=120000 # give up only once there has been no Transcriber stream for this long (ms)
 VISIOBOT_WS_MAX_QUEUE_FRAMES=500 # bounded send queue held while the socket is down;
 # on overflow the oldest MIXED recording frame is dropped first, then the oldest audio
 # frame — JSON control frames are never dropped (~500 frames = 10 s of 20 ms audio)

@@ -6,6 +6,8 @@ _2026_12_04_
   - A target in the segment's own language (`fr` for a `fr-FR` segment) is no longer sent to the provider: that track gets the ASR text as is, and the final verbatim. TranslateGemma rewrote the speaker's words there, which showed on the spoken language's track whenever both languages of a bilingual channel were selected (as cross subtitles require)
   - A region or script only counts when both sides carry one: `pt-BR` to `pt-PT` is still translated
   - `passthrough` counter added to the `[stats]` log line
+- Transcriber
+  - A new SRT connection no longer freezes every SRT stream of the pod: `linto-node-srt` posts one accept at a time on the listener, and that accept no longer blocks when the caller has already left (#44)
 
 # 1.6.0
 

@@ -362,9 +362,13 @@ class BrokerClient extends Component {
     const ws = new WebSocket(websocketUrl)
     record.ws = ws
     // Data plane: handshake + ACK-gated audio + speaker/participant forwarding.
-    record.stream = new TranscriberStream(ws, bot, { maxBuffer: MAX_AUDIO_BUFFER_CHUNKS, buffer: record.audioBuffer })
+    // The ack resets the backoff, not the open: a refused stream is accepted, then closed.
+    record.stream = new TranscriberStream(ws, bot, {
+      maxBuffer: MAX_AUDIO_BUFFER_CHUNKS,
+      buffer: record.audioBuffer,
+      onAck: () => { record.reconnectAttempts = 0 }
+    })
 
-    ws.on('open', () => { record.reconnectAttempts = 0 }) // a clean open resets backoff
     // Control plane: a transcriber socket close ends the stream — but a transient
     // blip (not an intentional stop) triggers a bounded reconnect first.
     ws.on('close', () => {

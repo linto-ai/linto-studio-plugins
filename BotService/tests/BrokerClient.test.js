@@ -250,12 +250,14 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     process.env.BOTSERVICE_WS_RECONNECT_RETRIES = '2'
     process.env.BOTSERVICE_WS_RECONNECT_BASE_MS = '10'
     process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS = '0'
+    process.env.BOTSERVICE_WS_STABLE_MS = '20'
     ctx = loadBrokerClient()
     realSetTimeout = global.setTimeout
   })
   afterEach(() => {
     for (const record of records.splice(0)) {
       if (record.reconnectTimer) clearTimeout(record.reconnectTimer)
+      if (record.stableTimer) clearTimeout(record.stableTimer)
       if (record.stream) record.stream.dispose()
     }
     if (ctx.instance.heartbeatTimer) clearInterval(ctx.instance.heartbeatTimer)
@@ -264,6 +266,7 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     delete process.env.BOTSERVICE_WS_RECONNECT_BASE_MS
     delete process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS
     delete process.env.BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS
+    delete process.env.BOTSERVICE_WS_STABLE_MS
     global.setTimeout = realSetTimeout
     uninstallMocks()
   })
@@ -319,8 +322,31 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     created[1].emit('open')
     assert.equal(record.reconnectAttempts, 1, 'an open alone is no sign that the stream is served')
     created[1].emit('message', JSON.stringify({ type: 'ack' }))
-    assert.equal(record.reconnectAttempts, 0, 'backoff reset once the transcriber acked')
+    assert.equal(record.reconnectAttempts, 1, 'an ack alone is no sign that the stream holds')
+    await new Promise((r) => realSetTimeout(r, 30))
+    assert.equal(record.reconnectAttempts, 0, 'backoff reset once the acked stream held')
     assert.equal(record.outageSince, null)
+  })
+
+  it('gives up on a transcriber that acks each socket then closes it at once', async () => {
+    const record = makeRecord(fakeBot(), 141)
+    ctx.instance.bots.set('s_c', record)
+    let stopCalls = 0
+    ctx.instance.stopBot = async () => { stopCalls++; ctx.instance.bots.delete('s_c') }
+    const errors = []
+    ctx.instance._publishBotError = (botId, reason) => errors.push(reason)
+
+    ctx.instance._connectTranscriber('s_c', record, record.websocketUrl)
+    for (let i = 0; i < 3; i++) {
+      const ws = created[created.length - 1]
+      ws.emit('open')
+      ws.emit('message', JSON.stringify({ type: 'ack' }))
+      ws.drop()
+      if (i < 2) await new Promise((r) => realSetTimeout(r, 50))
+    }
+    assert.equal(created.length, 3)
+    assert.equal(stopCalls, 1)
+    assert.deepEqual(errors, ['transcriber-unreachable'])
   })
 
   it('gives up with transcriber-unreachable when the transcriber accepts each socket then voids it', async () => {

@@ -43,6 +43,7 @@ STREAMING_WS_BOT_HOST=transcriber
 # BOTSERVICE_WS_RECONNECT_BASE_MS=1000 # base delay (ms) for the exponential WS reconnection backoff
 # BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS=15000 # cap (ms) of the reconnection backoff
 # BOTSERVICE_WS_RECONNECT_WINDOW_MS=120000 # the bot gives up only once it has had no Transcriber stream for this long (ms)
+# BOTSERVICE_WS_STABLE_MS=10000 # a Transcriber stream resets the reconnection backoff once it has held this long (ms) after its ack
 
 # ── Scheduler bot routing ────────────────────────────────────────────────────
 # Ordered provider fallback, per requested provider: the Scheduler dispatches to

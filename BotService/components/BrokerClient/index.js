@@ -28,6 +28,10 @@ const RECONNECT_MAX_DELAY_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_MAX_
 // A new Transcriber pod only listens once the Scheduler is online: the bot keeps
 // retrying for at least this long, whatever the number of attempts.
 const RECONNECT_WINDOW_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS || '120000', 10)
+// An ack resets the backoff once its stream has held this long: a transcriber
+// may ack, then close at once. Below the delay cap, so that two bots taking the
+// same channel back from each other do not give up.
+const STREAM_STABLE_MS = parseInt(process.env.BOTSERVICE_WS_STABLE_MS || '10000', 10)
 
 // Memory ceiling in MB: when the replica's memory crosses it, the replica
 // advertises EMPTY capabilities (so the Scheduler routes elsewhere) and refuses
@@ -256,7 +260,8 @@ class BrokerClient extends Component {
       stopping: false,
       reconnectAttempts: 0,
       reconnectTimer: null,
-      outageSince: null
+      outageSince: null,
+      stableTimer: null
     }
     this.bots.set(key, record)
 
@@ -371,7 +376,7 @@ class BrokerClient extends Component {
     record.stream = new TranscriberStream(ws, bot, {
       maxBuffer: MAX_AUDIO_BUFFER_CHUNKS,
       buffer: record.audioBuffer,
-      onAck: () => { record.reconnectAttempts = 0; record.outageSince = null }
+      onAck: () => this._armStableTimer(record, ws)
     })
 
     // Control plane: a transcriber socket close ends the stream — but a transient
@@ -380,11 +385,27 @@ class BrokerClient extends Component {
       // Only act for the socket still attached to this record (a stale socket from
       // a previous attempt must not drive lifecycle).
       if (record.ws !== ws) return
+      this._clearStableTimer(record)
       if (record.stopping) return // intentional stop already tearing the bot down
       if (this.bots.get(key) !== record) return // record gone (stopBot raced ahead)
       this._scheduleReconnect(key, record)
     })
     ws.on('error', (err) => logger.error(`BotService: transcriber WS error for ${key}: ${err.message}`))
+  }
+
+  _armStableTimer (record, ws) {
+    this._clearStableTimer(record)
+    record.stableTimer = setTimeout(() => {
+      record.stableTimer = null
+      if (record.ws !== ws || record.stopping) return
+      record.reconnectAttempts = 0
+      record.outageSince = null
+    }, STREAM_STABLE_MS)
+    if (typeof record.stableTimer.unref === 'function') record.stableTimer.unref()
+  }
+
+  _clearStableTimer (record) {
+    if (record.stableTimer) { clearTimeout(record.stableTimer); record.stableTimer = null }
   }
 
   // Schedule a reconnect with bounded exponential backoff. After the retries are
@@ -483,6 +504,7 @@ class BrokerClient extends Component {
     // cancel any pending reconnect from an earlier transient drop.
     record.stopping = true
     if (record.reconnectTimer) { clearTimeout(record.reconnectTimer); record.reconnectTimer = null }
+    this._clearStableTimer(record)
     logger.info(`BotService: stopping bot ${key}`)
     // Stop bridging first: the leave rules run by dispose() take seconds, during
     // which the page still captures, and audio for a socket we close on purpose

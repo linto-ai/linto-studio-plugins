@@ -1,3 +1,12 @@
+# 1.6.1
+
+_2026_12_04_
+
+- Translator
+  - A target in the segment's own language (`fr` for a `fr-FR` segment) is no longer sent to the provider: that track gets the ASR text as is, and the final verbatim. TranslateGemma rewrote the speaker's words there, which showed on the spoken language's track whenever both languages of a bilingual channel were selected (as cross subtitles require)
+  - A region or script only counts when both sides carry one: `pt-BR` to `pt-PT` is still translated
+  - `passthrough` counter added to the `[stats]` log line
+
 # 1.6.0
 
 _2026_12_01_

@@ -24,6 +24,10 @@ const MAX_AUDIO_BUFFER_CHUNKS = 500
 // flush the retained audio buffer on the new ack; only give up after the retries.
 const RECONNECT_MAX_RETRIES = parseInt(process.env.BOTSERVICE_WS_RECONNECT_RETRIES || '3', 10)
 const RECONNECT_BASE_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_BASE_MS || '1000', 10)
+const RECONNECT_MAX_DELAY_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS || '15000', 10)
+// A new Transcriber pod only listens once the Scheduler is online: the bot keeps
+// retrying for at least this long, whatever the number of attempts.
+const RECONNECT_WINDOW_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS || '120000', 10)
 
 // Memory ceiling in MB: when the replica's memory crosses it, the replica
 // advertises EMPTY capabilities (so the Scheduler routes elsewhere) and refuses
@@ -251,7 +255,8 @@ class BrokerClient extends Component {
       // only a transient drop triggers a reconnect.
       stopping: false,
       reconnectAttempts: 0,
-      reconnectTimer: null
+      reconnectTimer: null,
+      outageSince: null
     }
     this.bots.set(key, record)
 
@@ -366,7 +371,7 @@ class BrokerClient extends Component {
     record.stream = new TranscriberStream(ws, bot, {
       maxBuffer: MAX_AUDIO_BUFFER_CHUNKS,
       buffer: record.audioBuffer,
-      onAck: () => { record.reconnectAttempts = 0 }
+      onAck: () => { record.reconnectAttempts = 0; record.outageSince = null }
     })
 
     // Control plane: a transcriber socket close ends the stream — but a transient
@@ -385,17 +390,19 @@ class BrokerClient extends Component {
   // Schedule a reconnect with bounded exponential backoff. After the retries are
   // exhausted we give up and stopBot — a sustained Transcriber outage is fatal.
   _scheduleReconnect (key, record) {
-    if (record.reconnectAttempts >= RECONNECT_MAX_RETRIES) {
+    if (record.outageSince == null) record.outageSince = Date.now()
+    const outageMs = Date.now() - record.outageSince
+    if (record.reconnectAttempts >= RECONNECT_MAX_RETRIES && (RECONNECT_MAX_RETRIES === 0 || outageMs >= RECONNECT_WINDOW_MS)) {
       // Exhausting the retries is fatal (the bot is torn down), so publish a
       // structured bot-error so the Scheduler records WHY the bot vanished.
-      logger.error(`BotService: transcriber WS for ${key} (botId ${record.botId}) gave up after ${record.reconnectAttempts} reconnect attempts, stopping bot`)
+      logger.error(`BotService: transcriber WS for ${key} (botId ${record.botId}) gave up after ${record.reconnectAttempts} reconnect attempts over ${Math.round(outageMs / 1000)}s, stopping bot`)
       this._publishBotError(record.botId, 'transcriber-unreachable')
       this.stopBot(record.bot.session.id, record.bot.channel.id, record).catch(err => logger.error(`BotService: stopBot failed for ${key} (botId ${record.botId}): ${err.message}`))
       return
     }
     record.reconnectAttempts++
-    const delay = RECONNECT_BASE_MS * Math.pow(2, record.reconnectAttempts - 1)
-    logger.warn(`BotService: transcriber WS for ${key} closed, reconnect attempt ${record.reconnectAttempts}/${RECONNECT_MAX_RETRIES} in ${delay}ms`)
+    const delay = Math.min(RECONNECT_BASE_MS * Math.pow(2, record.reconnectAttempts - 1), RECONNECT_MAX_DELAY_MS)
+    logger.warn(`BotService: transcriber WS for ${key} closed, reconnect attempt ${record.reconnectAttempts} in ${delay}ms (no stream for ${Math.round(outageMs / 1000)}s, gives up after ${RECONNECT_MAX_RETRIES} attempts and ${RECONNECT_WINDOW_MS / 1000}s)`)
     record.reconnectTimer = setTimeout(() => {
       record.reconnectTimer = null
       if (record.stopping || this.bots.get(key) !== record) return

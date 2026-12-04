@@ -12,6 +12,7 @@ _2026_12_04_
   - Stopping, deleting or purging a session stops the bots of its channels, through the Scheduler as `DELETE /bots/:id` does, before the rows are deleted; a session the Scheduler ends (`autoEnd`, a bot leaving an empty meeting) stops its other bots too. A bot used to stay in its meeting once its session was deleted, with no row left to stop it (#46)
 - BotService
   - The transcriber reconnect bound counts a socket closed before the transcriber acked it: a stream the transcriber refuses (session deleted) ends the bot with `transcriber-unreachable` after the retries, instead of reconnecting every second forever (#46)
+  - A bot gives up on the transcriber only after 2 minutes without a stream (`BOTSERVICE_WS_RECONNECT_WINDOW_MS`), its reconnect delay capped at 15 s (`BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it after 7 s, while a new transcriber pod does not listen until the Scheduler is online (#46)
 
 # 1.6.0
 

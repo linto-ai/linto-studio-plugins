@@ -18,6 +18,8 @@ _2026_12_04_
   - A bot gives up on the transcriber only after 2 minutes without a stream (`BOTSERVICE_WS_RECONNECT_WINDOW_MS`), its reconnect delay capped at 15 s (`BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it after 7 s, while a new transcriber pod does not listen until the Scheduler is online (#46)
   - The reconnect backoff is reset by a stream that held 10 s after the transcriber acked it (`BOTSERVICE_WS_STABLE_MS`), not by the ack itself: a transcriber that acked then closed each stream kept the bot reconnecting forever (#46). Of two bots taking one channel back from each other, the one that had it first now gives up after the window, where both used to alternate forever
   - A bot that ends on a runtime error (page crash, audio lost), on `transcriber-unreachable` or with its browser asks the Scheduler to delete its Bot row, as `join-timeout` does: the row stayed, and Studio showed a bot that had left. `join-failed` keeps its row, which the Scheduler re-routes a native bot from
+- VisioBotService
+  - A bot gives up on the transcriber only after 2 minutes without a stream (`VISIOBOT_WS_RECONNECT_WINDOW_MS`), its backoff capped at 15 s before jitter (`VISIOBOT_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it within 7 to 14 s, as on the BotService (#46)
 
 # 1.6.0
 

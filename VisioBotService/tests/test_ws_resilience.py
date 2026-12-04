@@ -232,6 +232,7 @@ def test_the_failure_is_reported_exactly_once():
     async def drive():
         stream = _stream(per_stream=True)
         stream.reconnect_retries = 1
+        stream.reconnect_window_ms = 0
         stream.on_failure = lambda reason: reasons.append(reason)
         task = asyncio.create_task(stream.connect())
         assert await _wait_for(lambda: dialer.sockets)

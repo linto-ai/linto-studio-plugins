@@ -199,6 +199,12 @@ class TranscriberStream:
         self.max_queue = _env_int("VISIOBOT_WS_MAX_QUEUE_FRAMES", 500, 1)
         self.reconnect_retries = _env_int("VISIOBOT_WS_RECONNECT_RETRIES", 3, 0)
         self.reconnect_base_ms = _env_int("VISIOBOT_WS_RECONNECT_BASE_MS", 1000, 1)
+        self.reconnect_max_delay_ms = _env_int("VISIOBOT_WS_RECONNECT_MAX_DELAY_MS", 15000, 1)
+        # A new Transcriber pod only listens once the Scheduler is online: keep
+        # retrying for at least this long, whatever the number of attempts.
+        self.reconnect_window_ms = _env_int("VISIOBOT_WS_RECONNECT_WINDOW_MS", 120000, 0)
+        self._reconnect_attempts = 0
+        self._outage_since: float | None = None
 
         # One queue, one writer: order is preserved without a task per frame.
         self.q = _SendQueue(self.max_queue)
@@ -447,16 +453,29 @@ class TranscriberStream:
             self._reconnect_task = asyncio.create_task(self._reconnect())
 
     async def _reconnect(self) -> None:
-        attempt = 0
-        while not self._closed and attempt < self.reconnect_retries:
+        loop = asyncio.get_running_loop()
+        if self._outage_since is None:
+            self._outage_since = loop.time()
+        attempt = self._reconnect_attempts
+        while not self._closed:
+            outage_s = loop.time() - self._outage_since
+            if attempt >= self.reconnect_retries and (
+                self.reconnect_retries == 0 or outage_s * 1000 >= self.reconnect_window_ms
+            ):
+                break
             attempt += 1
+            self._reconnect_attempts = attempt
             # Exponential backoff with full jitter, so the N bots that lost the
             # same Transcriber pod do not stampede its replacement in lockstep.
-            delay = (self.reconnect_base_ms / 1000.0) * (2 ** (attempt - 1))
+            delay = min(
+                (self.reconnect_base_ms / 1000.0) * (2 ** (attempt - 1)),
+                self.reconnect_max_delay_ms / 1000.0,
+            )
             delay += random.uniform(0, delay)
             print(
-                f"TranscriberStream: socket closed, reconnect attempt "
-                f"{attempt}/{self.reconnect_retries} in {delay:.1f}s",
+                f"TranscriberStream: socket closed, reconnect attempt {attempt} "
+                f"in {delay:.1f}s (no stream for {outage_s:.0f}s, gives up after "
+                f"{self.reconnect_retries} attempts and {self.reconnect_window_ms / 1000:.0f}s)",
                 flush=True,
             )
             await asyncio.sleep(delay)
@@ -479,6 +498,8 @@ class TranscriberStream:
                 f"mixedRecording={self.mixed_recording})",
                 flush=True,
             )
+            self._reconnect_attempts = 0
+            self._outage_since = None
             return
 
         if self._closed:

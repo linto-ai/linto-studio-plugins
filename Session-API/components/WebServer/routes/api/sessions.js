@@ -648,8 +648,9 @@ module.exports = (webserver) => {
                     await Model.Channel.destroy({
                         where: {
                             id: channel.id
-                        }
-                    }, { transaction });
+                        },
+                        transaction
+                    });
                 }
 
                 // Create channels

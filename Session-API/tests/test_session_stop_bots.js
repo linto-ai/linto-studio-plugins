@@ -151,6 +151,31 @@ describe('Session stop, delete and purge stop the session bots', () => {
         assert.ok(trace.some(e => e[0] === 'destroy'));
     });
 
+    function prepareUpdate() {
+        const tx = {
+            commit: async () => { trace.push(['commit']); },
+            rollback: async () => { trace.push(['rollback']); },
+        };
+        const session = { id: 'sess-1', privateId: 'priv-1', startTime: null, update: async () => {} };
+        mockModel.sequelize = { transaction: async () => { trace.push(['transaction', [...botRows]]); return tx; } };
+        mockModel.Session.findByPk = async (id, opts) => (opts ? { ...session, channels: [] } : session);
+        mockModel.Channel.findByPk = async (id) => ({ id });
+        mockModel.Channel.findAll = async () => [{ id: 1 }, { id: 2 }];
+        mockModel.Channel.destroy = async (opts) => { trace.push(['channel-destroy', opts]); return 1; };
+        mockModel.Bot.findAll = async (opts) => { botFindAllArgs.push(opts); return opts.where.channelId.includes(2) ? [{ id: 143 }] : []; };
+        botRows = new Set([143]);
+        return tx;
+    }
+
+    it('PUT /sessions/:id deletes a removed channel within its transaction', async () => {
+        const tx = prepareUpdate();
+        const { nextErr } = await call(route('/sessions/:id', 'put'), {}, { channels: [{ id: 1, name: 'kept' }] });
+        assert.strictEqual(nextErr, null);
+        const destroy = trace.find(e => e[0] === 'channel-destroy');
+        assert.deepStrictEqual(destroy[1].where, { id: 2 });
+        assert.strictEqual(destroy[1].transaction, tx);
+    });
+
     it('a Scheduler that never handles the stop delays the delete by the timeout only, with a warning', async () => {
         schedulerUp = false;
         process.env.SESSION_STOP_FLUSH_TIMEOUT_MS = '50';

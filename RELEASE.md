@@ -10,6 +10,8 @@ _2026_12_04_
   - A new SRT connection no longer freezes every SRT stream of the pod: `linto-node-srt` posts one accept at a time on the listener, and that accept no longer blocks when the caller has already left (#44)
 - Session-API, Scheduler
   - Stopping, deleting or purging a session stops the bots of its channels, through the Scheduler as `DELETE /bots/:id` does, before the rows are deleted; a session the Scheduler ends (`autoEnd`, a bot leaving an empty meeting) stops its other bots too. A bot used to stay in its meeting once its session was deleted, with no row left to stop it (#46)
+- Session-API
+  - `PUT /sessions/:id` deletes the channels it removes within its transaction: the transaction was passed where Sequelize ignores it, so a channel stayed deleted when the update failed afterwards
 - BotService
   - The transcriber reconnect bound counts a socket closed before the transcriber acked it: a stream the transcriber refuses (session deleted) ends the bot with `transcriber-unreachable` after the retries, instead of reconnecting every second forever (#46)
   - A bot gives up on the transcriber only after 2 minutes without a stream (`BOTSERVICE_WS_RECONNECT_WINDOW_MS`), its reconnect delay capped at 15 s (`BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it after 7 s, while a new transcriber pod does not listen until the Scheduler is online (#46)

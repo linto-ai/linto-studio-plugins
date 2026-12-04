@@ -29,8 +29,8 @@ const RECONNECT_MAX_DELAY_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_MAX_
 // retrying for at least this long, whatever the number of attempts.
 const RECONNECT_WINDOW_MS = parseInt(process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS || '120000', 10)
 // An ack resets the backoff once its stream has held this long: a transcriber
-// may ack, then close at once. Below the delay cap, so that two bots taking the
-// same channel back from each other do not give up.
+// may ack, then close at once. Below the delay cap: of two bots taking one
+// channel back from each other, the newer one ends up holding it and keeps it.
 const STREAM_STABLE_MS = parseInt(process.env.BOTSERVICE_WS_STABLE_MS || '10000', 10)
 
 // Memory ceiling in MB: when the replica's memory crosses it, the replica

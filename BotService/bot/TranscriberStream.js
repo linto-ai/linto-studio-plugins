@@ -42,7 +42,7 @@ const SPEAKER_EVENT_TIMING = { sfu: 'leading', teams: 'lagging' }
  *
  * @param {object} ws   a ws-like object: on(event,cb), send(data), readyState
  * @param {EventEmitter} bot  emits 'audio' | 'speakerChanged' | 'participant-joined' | 'participant-left'
- * @param {object} [opts] { maxBuffer, buffer } where buffer is { buffered:[], droppedFrames:0 }
+ * @param {object} [opts] { maxBuffer, buffer, onAck } where buffer is { buffered:[], droppedFrames:0 }
  */
 class TranscriberStream {
   constructor (ws, bot, opts = {}) {
@@ -50,6 +50,7 @@ class TranscriberStream {
     this.bot = bot
     this.maxBuffer = opts.maxBuffer || 500
     this.ackTimeoutMs = opts.ackTimeoutMs || ACK_TIMEOUT_MS
+    this.onAck = opts.onAck || null
     this.ready = false
     this._ackTimer = null
     this._ackedOnce = false // latch the "first ack" info log
@@ -85,6 +86,7 @@ class TranscriberStream {
           }
           this.ready = true
           this._flush()
+          if (this.onAck) this.onAck()
         }
       } catch (e) { /* non-JSON */ }
     })

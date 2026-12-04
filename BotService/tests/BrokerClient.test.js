@@ -253,7 +253,10 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     realSetTimeout = global.setTimeout
   })
   afterEach(() => {
-    for (const record of records.splice(0)) if (record.stream) record.stream.dispose()
+    for (const record of records.splice(0)) {
+      if (record.reconnectTimer) clearTimeout(record.reconnectTimer)
+      if (record.stream) record.stream.dispose()
+    }
     if (ctx.instance.heartbeatTimer) clearInterval(ctx.instance.heartbeatTimer)
     if (realWsCacheEntry) require.cache[wsPath] = realWsCacheEntry; else delete require.cache[wsPath]
     delete process.env.BOTSERVICE_WS_RECONNECT_RETRIES
@@ -300,7 +303,7 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     assert.equal(stopped, false)
   })
 
-  it('a clean reconnect resets the backoff counter', async () => {
+  it('a reconnect acked by the transcriber resets the backoff counter', async () => {
     const bot = fakeBot()
     const record = makeRecord(bot)
     ctx.instance.bots.set('s_c', record)
@@ -310,8 +313,33 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     created[0].drop()
     assert.equal(record.reconnectAttempts, 1)
     await new Promise((r) => realSetTimeout(r, 30))
-    created[1].emit('open') // clean open resets the counter
-    assert.equal(record.reconnectAttempts, 0, 'backoff reset after a successful open')
+    created[1].emit('open')
+    assert.equal(record.reconnectAttempts, 1, 'an open alone is no sign that the stream is served')
+    created[1].emit('message', JSON.stringify({ type: 'ack' }))
+    assert.equal(record.reconnectAttempts, 0, 'backoff reset once the transcriber acked')
+  })
+
+  it('gives up with transcriber-unreachable when the transcriber accepts each socket then voids it', async () => {
+    const bot = fakeBot()
+    const record = makeRecord(bot, 141)
+    ctx.instance.bots.set('s_c', record)
+    let stopCalls = 0
+    ctx.instance.stopBot = async () => { stopCalls++; ctx.instance.bots.delete('s_c') }
+    const errors = []
+    ctx.instance._publishBotError = (botId, reason) => errors.push({ botId, reason })
+
+    ctx.instance._connectTranscriber('s_c', record, record.websocketUrl)
+    created[0].emit('open')
+    created[0].emit('message', JSON.stringify({ type: 'ack' }))
+    // Session deleted: every new socket opens, gets no ack, and is closed.
+    created[0].drop()
+    await new Promise((r) => realSetTimeout(r, 30))
+    created[1].emit('open'); created[1].drop()
+    await new Promise((r) => realSetTimeout(r, 50))
+    assert.equal(created.length, 3)
+    created[2].emit('open'); created[2].drop()
+    assert.equal(stopCalls, 1, 'the bot is stopped once the retries are exhausted')
+    assert.deepEqual(errors, [{ botId: 141, reason: 'transcriber-unreachable' }])
   })
 
   it('gives up and stopBot after the reconnect retries are exhausted', async () => {

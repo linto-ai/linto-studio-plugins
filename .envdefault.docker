@@ -21,8 +21,10 @@ BOTSERVICE_HEALTHCHECK_HTTP=8080
 # AUDIO_SILENCE_TIMEOUT_SECONDS=30 # tear down if no PCM for this long after admission (0 = disabled)
 # TRANSCRIBER_ACK_TIMEOUT_SECONDS=10 # wait for the Transcriber init ack before failing the handshake
 # BOTSERVICE_MAX_RSS_MB= # memory ceiling (MB): above it the replica advertises capabilities=[] and refuses bots (0 = disabled). It counts the container working set under a memory limit, else the process tree's PSS. Unset: 85% of the memory limit; without a limit, 2048 MB of the Node process RSS (former behaviour)
-# BOTSERVICE_WS_RECONNECT_RETRIES=3 # max Transcriber WS reconnection attempts before giving up
+# BOTSERVICE_WS_RECONNECT_RETRIES=3 # max Transcriber WS reconnection attempts before giving up, together with the window below
 # BOTSERVICE_WS_RECONNECT_BASE_MS=1000 # base delay (ms) for the exponential WS reconnection backoff
+# BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS=15000 # cap (ms) of the reconnection backoff
+# BOTSERVICE_WS_RECONNECT_WINDOW_MS=120000 # the bot gives up only once it has had no Transcriber stream for this long (ms)
 # ⚠ BOT_CAPABILITIES is read by BOTH bot services (web BotService and
 # VisioBotService), which share this env_file. It is therefore set PER SERVICE in
 # compose.yml (`environment:`) and must stay unset here — a global value would make

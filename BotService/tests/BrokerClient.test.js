@@ -249,6 +249,7 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     // Tight, deterministic backoff for the test.
     process.env.BOTSERVICE_WS_RECONNECT_RETRIES = '2'
     process.env.BOTSERVICE_WS_RECONNECT_BASE_MS = '10'
+    process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS = '0'
     ctx = loadBrokerClient()
     realSetTimeout = global.setTimeout
   })
@@ -261,6 +262,8 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     if (realWsCacheEntry) require.cache[wsPath] = realWsCacheEntry; else delete require.cache[wsPath]
     delete process.env.BOTSERVICE_WS_RECONNECT_RETRIES
     delete process.env.BOTSERVICE_WS_RECONNECT_BASE_MS
+    delete process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS
+    delete process.env.BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS
     global.setTimeout = realSetTimeout
     uninstallMocks()
   })
@@ -317,6 +320,7 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     assert.equal(record.reconnectAttempts, 1, 'an open alone is no sign that the stream is served')
     created[1].emit('message', JSON.stringify({ type: 'ack' }))
     assert.equal(record.reconnectAttempts, 0, 'backoff reset once the transcriber acked')
+    assert.equal(record.outageSince, null)
   })
 
   it('gives up with transcriber-unreachable when the transcriber accepts each socket then voids it', async () => {
@@ -340,6 +344,47 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     created[2].emit('open'); created[2].drop()
     assert.equal(stopCalls, 1, 'the bot is stopped once the retries are exhausted')
     assert.deepEqual(errors, [{ botId: 141, reason: 'transcriber-unreachable' }])
+  })
+
+  it('keeps reconnecting past the retries until the transcriber has been unreachable for the whole window', async () => {
+    uninstallMocks()
+    process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS = '150'
+    process.env.BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS = '20'
+    ctx = loadBrokerClient()
+    const record = makeRecord(fakeBot(), 141)
+    ctx.instance.bots.set('s_c', record)
+    let stoppedAt = null
+    ctx.instance.stopBot = async () => { stoppedAt = Date.now(); ctx.instance.bots.delete('s_c') }
+    const errors = []
+    ctx.instance._publishBotError = (botId, reason) => errors.push(reason)
+
+    const start = Date.now()
+    ctx.instance._connectTranscriber('s_c', record, record.websocketUrl)
+    while (stoppedAt === null && Date.now() - start < 2000) {
+      const ws = created[created.length - 1]
+      if (ws.readyState === OPEN) { ws.emit('open'); ws.drop() }
+      await new Promise((r) => realSetTimeout(r, 5))
+    }
+    assert.ok(created.length > 4, `${created.length} sockets: more attempts than the 2 retries`)
+    assert.ok(stoppedAt - start >= 150, `stopped after ${stoppedAt - start}ms, before the window`)
+    assert.ok(record.reconnectTimer === null)
+    assert.deepEqual(errors, ['transcriber-unreachable'])
+  })
+
+  it('caps the reconnect delay', async () => {
+    uninstallMocks()
+    process.env.BOTSERVICE_WS_RECONNECT_WINDOW_MS = '60000'
+    process.env.BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS = '40'
+    ctx = loadBrokerClient()
+    const record = makeRecord(fakeBot())
+    ctx.instance.bots.set('s_c', record)
+    ctx.instance.stopBot = async () => {}
+    const delays = []
+    global.setTimeout = (fn, ms) => { delays.push(ms); return realSetTimeout(() => {}, 0) }
+    ctx.instance._connectTranscriber('s_c', record, record.websocketUrl)
+    for (let i = 0; i < 6; i++) ctx.instance._scheduleReconnect('s_c', record)
+    global.setTimeout = realSetTimeout
+    assert.deepEqual(delays.slice(-6), [10, 20, 40, 40, 40, 40])
   })
 
   it('gives up and stopBot after the reconnect retries are exhausted', async () => {

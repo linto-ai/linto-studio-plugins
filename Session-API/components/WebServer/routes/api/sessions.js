@@ -103,17 +103,25 @@ async function getSessionChannelIds(sessionId, transaction) {
 // Same path as DELETE /bots/:id. The Scheduler needs the Bot row to route the
 // stop and deletes it once routed, so callers about to delete the rows wait.
 async function stopSessionBots(webserver, sessionWhere) {
+    return stopBots(webserver, 'session', {
+        include: [{
+            model: Model.Channel, attributes: [], required: true,
+            include: [{ model: Model.Session, attributes: [], required: true, where: sessionWhere }]
+        }]
+    });
+}
+
+async function stopChannelBots(webserver, channelIds) {
+    if (channelIds.length === 0) return;
+    return stopBots(webserver, 'channel', { where: { channelId: channelIds } });
+}
+
+async function stopBots(webserver, owner, query) {
     try {
-        const bots = await Model.Bot.findAll({
-            attributes: ['id'],
-            include: [{
-                model: Model.Channel, attributes: [], required: true,
-                include: [{ model: Model.Session, attributes: [], required: true, where: sessionWhere }]
-            }]
-        });
+        const bots = await Model.Bot.findAll({ attributes: ['id'], ...query });
         const botIds = bots.map(bot => bot.id);
         if (botIds.length === 0) return;
-        logger.info(`Stopping bot(s) ${botIds.join(', ')} with their session`);
+        logger.info(`Stopping bot(s) ${botIds.join(', ')} with their ${owner}`);
         botIds.forEach(botId => webserver.emit('stopbot', botId));
         const timeoutMs = parseInt(process.env.SESSION_STOP_FLUSH_TIMEOUT_MS, 10) || 10000;
         const deadline = Date.now() + timeoutMs;
@@ -126,7 +134,7 @@ async function stopSessionBots(webserver, sessionWhere) {
             logger.warn(`${left} of bot(s) ${botIds.join(', ')} not stopped by the Scheduler after ${timeoutMs}ms: they may stay in their meeting`);
         }
     } catch (err) {
-        logger.error(`Failed to stop the bots of the session(s): ${err?.message || err}`);
+        logger.error(`Failed to stop the bots of the ${owner}(s): ${err?.message || err}`);
     }
 }
 
@@ -578,6 +586,10 @@ module.exports = (webserver) => {
                     sessionId
                 }
             });
+
+            // Not within the transaction: the Scheduler deletes the Bot rows that removing their channel locks.
+            const keptChannelIds = updatedChannels.map(channel => channel.id);
+            await stopChannelBots(webserver, currentChannels.map(channel => channel.id).filter(id => !keptChannelIds.includes(id)));
 
             const transaction = await Model.sequelize.transaction();
             try {

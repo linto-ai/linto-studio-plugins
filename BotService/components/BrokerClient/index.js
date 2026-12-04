@@ -114,6 +114,7 @@ class BrokerClient extends Component {
   async _handleBrowserLost () {
     logger.warn(`BotService: browser lost, stopping ${this.bots.size} bot(s)`)
     await Promise.all([...this.bots.keys()].map(key => {
+      this._requestSchedulerCleanup(this.bots.get(key).botId)
       const [sessionId, channelId] = key.split('_')
       return this.stopBot(sessionId, channelId)
     }))
@@ -310,6 +311,7 @@ class BrokerClient extends Component {
       // A runtime fatal error (page crash, browser disconnect, manifest load
       // failure) is published structurally for the Scheduler.
       this._publishBotError(botId, error.message || 'bot-error')
+      this._requestSchedulerCleanup(botId)
       // Surface a teardown failure instead of swallowing it (it would otherwise
       // leak the browser context / mixer / ws).
       this.stopBot(bot.session.id, bot.channel.id, record).catch(err => logger.error(`BotService: stopBot failed for ${key} (botId ${botId}): ${err.message}`))
@@ -418,6 +420,7 @@ class BrokerClient extends Component {
       // structured bot-error so the Scheduler records WHY the bot vanished.
       logger.error(`BotService: transcriber WS for ${key} (botId ${record.botId}) gave up after ${record.reconnectAttempts} reconnect attempts over ${Math.round(outageMs / 1000)}s, stopping bot`)
       this._publishBotError(record.botId, 'transcriber-unreachable')
+      this._requestSchedulerCleanup(record.botId)
       this.stopBot(record.bot.session.id, record.bot.channel.id, record).catch(err => logger.error(`BotService: stopBot failed for ${key} (botId ${record.botId}): ${err.message}`))
       return
     }

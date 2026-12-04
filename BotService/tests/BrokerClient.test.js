@@ -557,6 +557,8 @@ describe('BotService BrokerClient — transcriber WS reconnect resilience', () =
     const err = ctx.publishes.find(p => p.topic === 'botservice/out/7/bot-error')
     assert.ok(err, 'a bot-error was published when retries were exhausted')
     assert.equal(err.payload.reason, 'transcriber-unreachable')
+    const cleanup = ctx.publishes.find(p => p.topic === 'scheduler/in/schedule/stopbot')
+    assert.deepEqual(cleanup && cleanup.payload, { botId: 7, endSession: false }, 'the Bot row is deleted with the bot')
   })
 })
 
@@ -811,6 +813,20 @@ describe('BotService BrokerClient — _openSocket / _scheduleReconnect / stopBot
     assert.equal(stopped, true, 'stopBot called on bot error')
   })
 
+  it('a runtime error asks the Scheduler to delete the Bot row, after its bot-error', async () => {
+    const bot = fakeBot()
+    const record = makeRecord(bot, 56)
+    ctx.instance.bots.set('s_c', record)
+    ctx.instance.stopBot = async () => {}
+    ctx.instance._connectTranscriber('s_c', record, record.websocketUrl)
+
+    bot.emit('error', new Error('audio-lost'))
+    await tick()
+    const topics = ctx.publishes.map(p => p.topic).filter(t => t.endsWith('/bot-error') || t === 'scheduler/in/schedule/stopbot')
+    assert.deepEqual(topics, ['botservice/out/56/bot-error', 'scheduler/in/schedule/stopbot'])
+    assert.deepEqual(ctx.publishes.find(p => p.topic === 'scheduler/in/schedule/stopbot').payload, { botId: 56, endSession: false })
+  })
+
   it('participant churn increments by 2 for one join + one leave', () => {
     const bot = fakeBot()
     const record = makeRecord(bot)
@@ -878,12 +894,14 @@ describe('BotService BrokerClient — browser lost', () => {
   it('a browserPool "disconnected" event stops all active bots and warns', async () => {
     const stopped = []
     ctx.instance.stopBot = async (sessionId, channelId) => { stopped.push(`${sessionId}_${channelId}`) }
-    ctx.instance.bots.set('s1_c1', {})
-    ctx.instance.bots.set('s2_c2', {})
+    ctx.instance.bots.set('s1_c1', { botId: 11 })
+    ctx.instance.bots.set('s2_c2', { botId: 12 })
 
     ctx.instance.browserPool.emit('disconnected')
     await tick()
     assert.deepEqual(stopped.sort(), ['s1_c1', 's2_c2'], 'every active bot stopped on browser loss')
+    assert.deepEqual(ctx.publishes.filter(p => p.topic === 'scheduler/in/schedule/stopbot').map(p => p.payload.botId).sort(), [11, 12],
+      'their Bot rows are deleted')
     assert.ok(ctx.logs.some(l => l.level === 'warn' && /browser lost/.test(l.msg)), 'browser-lost warning logged')
   })
 })
@@ -1262,6 +1280,8 @@ describe('BotService BrokerClient — startBot lifecycle', () => {
     const err = ctx.publishes.find(p => p.topic === 'botservice/out/13/bot-error')
     assert.ok(err, 'join-failed bot-error published')
     assert.equal(err.payload.reason, 'join-failed')
+    assert.equal(ctx.publishes.filter(p => p.topic === 'scheduler/in/schedule/stopbot').length, 0,
+      'the Bot row stays: the Scheduler re-routes a native join-failed from it')
     assert.equal(ctx.instance.bots.size, 0, 'failed bot not left in the map')
   })
 

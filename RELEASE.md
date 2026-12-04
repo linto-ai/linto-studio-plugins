@@ -14,6 +14,7 @@ _2026_12_04_
   - The transcriber reconnect bound counts a socket closed before the transcriber acked it: a stream the transcriber refuses (session deleted) ends the bot with `transcriber-unreachable` after the retries, instead of reconnecting every second forever (#46)
   - A bot gives up on the transcriber only after 2 minutes without a stream (`BOTSERVICE_WS_RECONNECT_WINDOW_MS`), its reconnect delay capped at 15 s (`BOTSERVICE_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it after 7 s, while a new transcriber pod does not listen until the Scheduler is online (#46)
   - The reconnect backoff is reset by a stream that held 10 s after the transcriber acked it (`BOTSERVICE_WS_STABLE_MS`), not by the ack itself: a transcriber that acked then closed each stream kept the bot reconnecting forever (#46)
+  - A bot that ends on a runtime error (page crash, audio lost), on `transcriber-unreachable` or with its browser asks the Scheduler to delete its Bot row, as `join-timeout` does: the row stayed, and Studio showed a bot that had left. `join-failed` keeps its row, which the Scheduler re-routes a native bot from
 
 # 1.6.0
 

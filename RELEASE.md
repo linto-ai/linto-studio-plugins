@@ -8,6 +8,8 @@ _2026_12_04_
   - `passthrough` counter added to the `[stats]` log line
 - Transcriber
   - A new SRT connection no longer freezes every SRT stream of the pod: `linto-node-srt` posts one accept at a time on the listener, and that accept no longer blocks when the caller has already left (#44)
+- Session-API, Scheduler
+  - Stopping, deleting or purging a session stops the bots of its channels, through the Scheduler as `DELETE /bots/:id` does, before the rows are deleted; a session the Scheduler ends (`autoEnd`, a bot leaving an empty meeting) stops its other bots too. A bot used to stay in its meeting once its session was deleted, with no row left to stop it (#46)
 
 # 1.6.0
 

@@ -176,6 +176,24 @@ describe('Session stop, delete and purge stop the session bots', () => {
         assert.strictEqual(destroy[1].transaction, tx);
     });
 
+    it('PUT /sessions/:id stops the bots of a removed channel before its transaction', async () => {
+        prepareUpdate();
+        const { nextErr } = await call(route('/sessions/:id', 'put'), {}, { channels: [{ id: 1, name: 'kept' }] });
+        assert.strictEqual(nextErr, null);
+        assert.deepStrictEqual(botFindAllArgs.map(a => a.where), [{ channelId: [2] }]);
+        assert.deepStrictEqual(trace.filter(e => e[0] === 'stopbot').map(e => e[1]), [143]);
+        const opened = trace.find(e => e[0] === 'transaction');
+        assert.ok(trace.indexOf(opened) > trace.findIndex(e => e[0] === 'stopbot'));
+        assert.deepStrictEqual(opened[1], [], 'the Scheduler had removed the bot row before the transaction was opened');
+    });
+
+    it('PUT /sessions/:id that removes no channel stops no bot', async () => {
+        prepareUpdate();
+        await call(route('/sessions/:id', 'put'), {}, { channels: [{ id: 1 }, { id: 2 }] });
+        assert.deepStrictEqual(botFindAllArgs, []);
+        assert.ok(!trace.some(e => e[0] === 'stopbot'));
+    });
+
     it('a Scheduler that never handles the stop delays the delete by the timeout only, with a warning', async () => {
         schedulerUp = false;
         process.env.SESSION_STOP_FLUSH_TIMEOUT_MS = '50';

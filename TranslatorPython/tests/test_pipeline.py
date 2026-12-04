@@ -259,3 +259,59 @@ class TestRobustness:
         await asyncio.sleep(0)
         assert first.cancelled() or first.done()
         await p.stop()
+
+
+BILINGUAL = [
+    {"targetLang": "en", "translator": "test"},
+    {"targetLang": "fr", "translator": "test"},
+]
+
+
+def by_lang(log, action):
+    return {e[1]["targetLang"]: e[1]["text"] for e in log.events if e[0] == action}
+
+
+class TestSameLanguage:
+    """The track of the spoken language shows the ASR text, never a rewrite."""
+
+    async def test_frozen_sentence_passes_through(self):
+        prov, log = FakeProvider(), PublishLog()
+        p = make_pipeline(prov, log)
+        await p.handle_partial("s", "c", trans("Bonjour tout le monde."), BILINGUAL)
+        await drain(p)
+        assert prov.calls == ["Bonjour tout le monde."]  # the en track only
+        assert by_lang(log, "partial") == {
+            "en": "T(Bonjour tout le monde.)",
+            "fr": "Bonjour tout le monde.",
+        }
+
+    async def test_live_tail_passes_through(self):
+        prov, log = FakeProvider(), PublishLog()
+        p = make_pipeline(prov, log, tail_live_ms=1, min_new_chars=5)
+        await p.handle_partial(
+            "s", "c", trans("Bonjour tout le monde"), [{"targetLang": "fr", "translator": "t"}]
+        )
+        await drain(p)
+        assert prov.calls == []
+        assert log.events[-1][1]["text"] == "Bonjour tout le monde"
+
+    async def test_final_published_verbatim(self):
+        prov, log = FakeProvider(), PublishLog()
+        p = make_pipeline(prov, log)
+        await p.handle_partial("s", "c", trans(" Une phrase. Et la suite"), BILINGUAL)
+        await drain(p)
+        final_text = "Une phrase.  Et la suite, enfin."
+        await p.handle_final("s", "c", trans(final_text), BILINGUAL)
+        await drain(p)
+        finals = by_lang(log, "final")
+        assert finals["fr"] == final_text
+        assert finals["en"] == "T(Une phrase.) T(Et la suite, enfin.)"  # frozen prefix reused
+        assert all(e[1]["sourceLang"] == "fr-FR" for e in log.events)
+
+    async def test_english_segment_translated_to_french_only(self):
+        prov, log = FakeProvider(), PublishLog()
+        p = make_pipeline(prov, log)
+        await p.handle_final("s", "c", trans("Good morning.", lang="en-US"), BILINGUAL)
+        await drain(p)
+        assert prov.calls == ["Good morning."]
+        assert by_lang(log, "final") == {"en": "Good morning.", "fr": "T(Good morning.)"}

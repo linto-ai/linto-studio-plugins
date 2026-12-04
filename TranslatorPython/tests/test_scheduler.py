@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from translator.providers.base import TranslationProvider
-from translator.scheduler import TranslationScheduler
+from translator.scheduler import TranslationScheduler, is_same_language
 
 
 class FakeProvider(TranslationProvider):
@@ -149,3 +149,49 @@ async def test_provider_error_does_not_kill_runner():
     await asyncio.sleep(0.05)
     assert done == [2]
     assert sched.stats.errors == 1
+
+
+@pytest.mark.parametrize("src,tgt,same", [
+    ("fr-FR", "fr", True),
+    ("fr", "fr-FR", True),
+    ("EN-us", "en", True),
+    ("fr_FR", "fr", True),
+    ("en-GB", "en-GB", True),
+    ("en-GB", "en-US", False),
+    ("pt-BR", "pt-PT", False),
+    ("zh-Hans", "zh-Hant", False),
+    ("fr-FR", "en", False),
+    (None, "fr", False),
+    ("fr-FR", "", False),
+])
+def test_is_same_language(src, tgt, same):
+    assert is_same_language(src, tgt) is same
+
+
+@pytest.mark.asyncio
+async def test_same_language_never_reaches_provider():
+    prov = FakeProvider()
+    sched = TranslationScheduler(prov, min_tail_interval_ms=0)
+    assert await sched.freeze("k", " Bonjour à tous. ", "fr-FR", "fr") == "Bonjour à tous."
+
+    done = []
+
+    async def on_done(version, src, dst):
+        done.append(dst)
+
+    sched.submit_tail("k", "et la suite", "fr-FR", "fr", 1, on_done)
+    await asyncio.sleep(0.02)
+    assert done == ["et la suite"]
+    assert prov.calls == []
+    assert sched.stats.passthrough == 2
+
+
+@pytest.mark.asyncio
+async def test_same_language_not_queued_behind_saturated_provider():
+    prov = FakeProvider(latency=0.3)
+    sched = TranslationScheduler(prov, max_concurrent=1)
+    busy = asyncio.create_task(sched.freeze("k1", "occupé", "fr", "en"))
+    await asyncio.sleep(0.01)
+    out = await asyncio.wait_for(sched.freeze("k2", "Bonjour.", "fr-FR", "fr"), 0.05)
+    assert out == "Bonjour."
+    await busy

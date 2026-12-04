@@ -531,7 +531,7 @@ The Scheduler subscribes to `translator/out/+/status` and maintains the `transla
 
 **Subscribes to:** `transcriber/out/+/+/final` and `transcriber/out/+/+/partial`
 
-The Translator reads the `externalTranslations` array from incoming packets, filters entries where `translator` matches its own `TRANSLATOR_NAME`, translates the `text` field, and publishes one result per target language.
+The Translator reads the `externalTranslations` array from incoming packets, filters entries where `translator` matches its own `TRANSLATOR_NAME`, translates the `text` field, and publishes one result per target language. A target in the segment's own language (`lang`) is published with the source text, untranslated.
 
 **Publishes to:** `transcriber/out/{sessionId}/{channelId}/{partial|final}/translations`
 

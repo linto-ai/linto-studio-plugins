@@ -13,6 +13,10 @@ Every provider request goes through here. Two kinds of work:
 A global semaphore (`max_concurrent`) caps the total number of in-flight
 provider requests for the whole process: demand can no longer diverge when
 the backend slows down.
+
+Same-language pairs (a French segment for the French track) never reach the
+provider: the source text is returned as is, without taking a concurrency
+slot. Asking the model for fr -> fr makes it paraphrase the speaker.
 """
 
 import asyncio
@@ -28,6 +32,22 @@ logger = logging.getLogger(__name__)
 TailCallback = Callable[[int, str, str], Awaitable[None]]
 
 
+def is_same_language(source_lang: str | None, target_lang: str | None) -> bool:
+    """True when the target is the language the text is already in.
+
+    Primary subtags must match, and a region or script only matters when both
+    sides carry one: "fr-FR" -> "fr" is the same language, "pt-BR" -> "pt-PT"
+    and "zh-Hans" -> "zh-Hant" are not.
+    """
+    if not source_lang or not target_lang:
+        return False
+    src = source_lang.replace("_", "-").lower().split("-")
+    tgt = target_lang.replace("_", "-").lower().split("-")
+    if src[0] != tgt[0]:
+        return False
+    return len(src) == 1 or len(tgt) == 1 or src == tgt
+
+
 @dataclass
 class _TailSlot:
     pending: tuple[str, str, str, int, TailCallback] | None = None  # text, src, tgt, version, cb
@@ -41,6 +61,7 @@ class SchedulerStats:
     tails: int = 0
     tail_superseded: int = 0  # pending texts overwritten before being sent
     errors: int = 0
+    passthrough: int = 0      # same-language requests answered without the provider
 
 
 class TranslationScheduler:
@@ -60,6 +81,9 @@ class TranslationScheduler:
         self.inflight = 0
 
     async def _translate(self, text: str, src_lang: str | None, tgt_lang: str) -> str:
+        if is_same_language(src_lang, tgt_lang):
+            self.stats.passthrough += 1
+            return text.strip()
         async with self._sem:
             self.inflight += 1
             try:
@@ -140,4 +164,5 @@ class TranslationScheduler:
             "tails": self.stats.tails,
             "tail_superseded": self.stats.tail_superseded,
             "errors": self.stats.errors,
+            "passthrough": self.stats.passthrough,
         }

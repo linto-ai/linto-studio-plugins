@@ -27,7 +27,7 @@ from typing import Any, Callable, Coroutine
 from translator.assembler import SegmentAssembler
 from translator.gates import change_gate, stability_gate
 from translator.providers.base import TranslationProvider
-from translator.scheduler import TranslationScheduler
+from translator.scheduler import TranslationScheduler, is_same_language
 
 logger = logging.getLogger(__name__)
 
@@ -205,12 +205,13 @@ class Pipeline:
                     "[stats] last 60s: partials=%d finals=%d translated=%d "
                     "(freezes=%d tails=%d) published=%d held=%d skipped_change=%d "
                     "finals_reused=%d finals_full=%d resets=%d stale=%d | "
-                    "inflight=%d superseded=%d errors=%d",
+                    "inflight=%d superseded=%d errors=%d passthrough=%d",
                     s.partials_received, s.finals_received, s.translated,
                     s.freezes, s.tail_updates, s.published, s.held,
                     s.skipped_change, s.finals_reused, s.finals_full_retranslated,
                     s.assembler_resets, s.dropped_stale,
                     sched["inflight"], sched["tail_superseded"], sched["errors"],
+                    sched["passthrough"],
                 )
                 usage = getattr(self.provider, "usage_snapshot", None)
                 if usage is not None:
@@ -527,6 +528,11 @@ class Pipeline:
         st: KeyState | None,
     ) -> str:
         """Best-effort reuse of frozen/tail translations for the final text."""
+        if is_same_language(source_lang, target_lang):
+            # The scheduler returns the source as is: the final is published
+            # verbatim, not rebuilt from the frozen pieces.
+            return await self.scheduler.freeze(key, final_text, source_lang, target_lang)
+
         remainder = (
             self._word_prefix_remainder(final_text, consumed_text)
             if st is not None and frozen_src and consumed_text

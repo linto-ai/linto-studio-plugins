@@ -25,6 +25,10 @@ translation is the **sentence**:
   blocking the MQTT loop), and reuse the frozen translations: when the final text matches what
   was already translated, the final costs **zero** requests. If the final rewrote the past
   (e.g. punctuation added everywhere), it is fully retranslated once.
+- **The spoken language is never translated.** When a target is the segment's own language
+  (`fr` for a `fr-FR` segment), the provider is not called: that track gets the ASR text as is,
+  and the final verbatim. A region or script only counts when both sides carry one
+  (`pt-BR` -> `pt-PT` is still translated).
 
 All provider requests go through a scheduler with a global concurrency cap
 (`MAX_CONCURRENT_TRANSLATIONS`): total demand is bounded by construction and cannot spiral when

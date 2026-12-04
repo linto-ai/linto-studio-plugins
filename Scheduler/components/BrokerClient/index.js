@@ -219,6 +219,7 @@ class BrokerClient extends Component {
   // conversation from the stored captions and deleting the session, channels
   // and captions included, so the notification must wait for the last
   // caption, as PUT /sessions/:id/stop?waitFinal=true does:
+  //   0. stop the bots still in the sessions (stopBot, as for DELETE /bots);
   //   1. publish the statuses snapshot without the sessions: the transcribers
   //      cut the streams still open on them (ASR flush -> end-of-stream marker
   //      -> 'inactive' deactivation, published in that order);
@@ -233,6 +234,7 @@ class BrokerClient extends Component {
     if (sessionIds.length === 0) return;
     this._holdEnding(sessionIds);
     try {
+      await this.stopSessionBots(sessionIds);
       try {
         await this.publishSessions();
       } catch (err) {
@@ -795,6 +797,22 @@ class BrokerClient extends Component {
       logger.error(`Failed to end bot session ${sessionId}: ${err?.message || err}`);
     } finally {
       this._releaseEnding([sessionId]);
+    }
+  }
+
+  async stopSessionBots(sessionIds) {
+    let bots = [];
+    try {
+      bots = await Model.Bot.findAll({
+        attributes: ['id'],
+        include: [{ model: Model.Channel, attributes: [], required: true, where: { sessionId: sessionIds } }]
+      }) || [];
+    } catch (err) {
+      logger.error(`Failed to list the bots of ending session(s) ${sessionIds.join(', ')}: ${err?.message || err}`);
+    }
+    for (const bot of bots) {
+      logger.info(`Stopping bot ${bot.id}: its session is ending`);
+      await this.stopBot(bot.id);
     }
   }
 

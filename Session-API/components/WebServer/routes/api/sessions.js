@@ -100,6 +100,36 @@ async function getSessionChannelIds(sessionId, transaction) {
     return channels.map(c => c.id);
 }
 
+// Same path as DELETE /bots/:id. The Scheduler needs the Bot row to route the
+// stop and deletes it once routed, so callers about to delete the rows wait.
+async function stopSessionBots(webserver, sessionWhere) {
+    try {
+        const bots = await Model.Bot.findAll({
+            attributes: ['id'],
+            include: [{
+                model: Model.Channel, attributes: [], required: true,
+                include: [{ model: Model.Session, attributes: [], required: true, where: sessionWhere }]
+            }]
+        });
+        const botIds = bots.map(bot => bot.id);
+        if (botIds.length === 0) return;
+        logger.info(`Stopping bot(s) ${botIds.join(', ')} with their session`);
+        botIds.forEach(botId => webserver.emit('stopbot', botId));
+        const timeoutMs = parseInt(process.env.SESSION_STOP_FLUSH_TIMEOUT_MS, 10) || 10000;
+        const deadline = Date.now() + timeoutMs;
+        let left = await Model.Bot.count({ where: { id: botIds } });
+        while (left > 0 && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            left = await Model.Bot.count({ where: { id: botIds } });
+        }
+        if (left > 0) {
+            logger.warn(`${left} of bot(s) ${botIds.join(', ')} not stopped by the Scheduler after ${timeoutMs}ms: they may stay in their meeting`);
+        }
+    } catch (err) {
+        logger.error(`Failed to stop the bots of the session(s): ${err?.message || err}`);
+    }
+}
+
 // `session` is the Session instance (it carries privateId). A row that somehow
 // has none (migration not applied) gets one here so its endpoints stay valid.
 async function setChannelsEndpoints(session, transaction) {
@@ -726,6 +756,7 @@ module.exports = (webserver) => {
                 if (['active', 'paused'].includes(session.status) && req.query.force !== 'true') {
                     throw new ApiError(400, "Active or paused sessions cannot be deleted without force parameter");
                 }
+                await stopSessionBots(webserver, { id: session.id });
                 await session.destroy();
                 logger.debug('Session deleted', session.id);
                 webserver.emit('session-update');
@@ -784,6 +815,7 @@ module.exports = (webserver) => {
                 // the transcribers force-cut any stream still open, triggering the
                 // flush -> end-of-stream marker -> deactivate sequence.
                 webserver.emit('session-update');
+                const botsStopped = stopSessionBots(webserver, { id: sessionId });
 
                 if (waitFinal) {
                     // Drain barrier: wait until every channel has been deactivated
@@ -812,6 +844,7 @@ module.exports = (webserver) => {
                         { where: { sessionId, streamStatus: { [Model.Op.ne]: 'inactive' } } }
                     );
                 }
+                await botsStopped;
 
                 const result = await getSessionResult(session.id);
                 res.json(result);
@@ -976,6 +1009,7 @@ module.exports = (webserver) => {
             const msg = force ? `All sessions purged (${scope})` : `Terminated sessions purged (${scope})`;
 
             try {
+                await stopSessionBots(webserver, { ...where });
                 await Model.Session.destroy({
                     where: where
                 });

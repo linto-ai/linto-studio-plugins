@@ -203,8 +203,12 @@ class TranscriberStream:
         # A new Transcriber pod only listens once the Scheduler is online: keep
         # retrying for at least this long, whatever the number of attempts.
         self.reconnect_window_ms = _env_int("VISIOBOT_WS_RECONNECT_WINDOW_MS", 120000, 0)
+        # A reconnect resets the backoff once its stream has held this long: a
+        # Transcriber may ack, then close at once.
+        self.stable_ms = _env_int("VISIOBOT_WS_STABLE_MS", 10000, 0)
         self._reconnect_attempts = 0
         self._outage_since: float | None = None
+        self._stable_handle: asyncio.TimerHandle | None = None
 
         # One queue, one writer: order is preserved without a task per frame.
         self.q = _SendQueue(self.max_queue)
@@ -449,8 +453,26 @@ class TranscriberStream:
             # will fail the whole bot (join-failed). Never reconnect a link that was
             # never established.
             return
+        self._cancel_stable()
         if self._reconnect_task is None or self._reconnect_task.done():
             self._reconnect_task = asyncio.create_task(self._reconnect())
+
+    def _arm_stable(self) -> None:
+        self._cancel_stable()
+        ws = self.ws
+
+        def held() -> None:
+            self._stable_handle = None
+            if self.ws is ws and self.ready and not self._closed:
+                self._reconnect_attempts = 0
+                self._outage_since = None
+
+        self._stable_handle = asyncio.get_running_loop().call_later(self.stable_ms / 1000.0, held)
+
+    def _cancel_stable(self) -> None:
+        if self._stable_handle is not None:
+            self._stable_handle.cancel()
+            self._stable_handle = None
 
     async def _reconnect(self) -> None:
         loop = asyncio.get_running_loop()
@@ -498,8 +520,7 @@ class TranscriberStream:
                 f"mixedRecording={self.mixed_recording})",
                 flush=True,
             )
-            self._reconnect_attempts = 0
-            self._outage_since = None
+            self._arm_stable()
             return
 
         if self._closed:
@@ -727,6 +748,7 @@ class TranscriberStream:
 
     async def close(self) -> None:
         self._closed = True
+        self._cancel_stable()
         # An intentional close invalidates the negotiated state too, so nothing
         # keeps reading a mode off a stream that no longer has a link.
         self.ready = False

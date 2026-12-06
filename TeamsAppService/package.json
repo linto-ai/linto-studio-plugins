@@ -1,0 +1,23 @@
+{
+  "name": "teamsappservice",
+  "version": "1.0.0",
+  "description": "Teams App Service for displaying real-time transcriptions in Teams side panel",
+  "main": "teamsappservice.js",
+  "scripts": {
+    "start": "node teamsappservice.js",
+    "start-live": "npx -y nodemon teamsappservice.js",
+    "dev": "nodemon teamsappservice.js"
+  },
+  "dependencies": {
+    "live-srt-lib": "file:../lib",
+    "@linto-ai/linto": "git+https://github.com/jslinagora/sdk-linto-temp.git#main",
+    "archiver": "^6.0.1",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "jwks-rsa": "^3.1.0",
+    "socket.io": "^4.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

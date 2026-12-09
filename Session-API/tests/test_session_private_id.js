@@ -147,4 +147,16 @@ describe('Private session id (Session-API)', () => {
         assert.strictEqual(findAndCountOpts.length, 1);
         assert.ok(findAndCountOpts[0].attributes.exclude.includes('privateId'), 'the list must exclude privateId');
     });
+
+    it('never returns the backend serving a channel (single and list)', async () => {
+        install({ privateId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+        await post({ body: { name: 's', channels: [{ name: 'c0' }] }, params: {}, query: {} }, makeRes(), () => {});
+        for (const o of findByPkOpts.filter((o) => o && o.include)) {
+            assert.ok(o.include.attributes.exclude.includes('backend'));
+        }
+        const routes = require(sessionsRoutePath)({ emit() {} });
+        const list = routes.find((r) => r.path === '/sessions' && r.method === 'get').controller;
+        await list({ query: {}, params: {}, body: {} }, makeRes(), () => {});
+        assert.ok(findAndCountOpts[0].include.attributes.exclude.includes('backend'));
+    });
 });

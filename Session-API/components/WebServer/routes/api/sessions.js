@@ -25,7 +25,7 @@ function pickAllowedChannelFields(channel) {
 // leaves the API except embedded in the channels' streamEndpoints, which Studio
 // already hides on public sessions.
 const SESSION_EXCLUDED_ATTRIBUTES = ['privateId'];
-const CHANNEL_EXCLUDED_ATTRIBUTES = ['sessionId'];
+const CHANNEL_EXCLUDED_ATTRIBUTES = ['sessionId', 'backend'];
 
 function newPrivateId() {
     return require('crypto').randomUUID();

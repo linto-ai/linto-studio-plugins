@@ -11,6 +11,7 @@ const {
     obfuscateTranscriberProfileKey,
     injectExternalTranslations,
     extendTranscriberProfile,
+    validateExternalTranslator,
 } = require('./transcriber_profiles.helpers');
 
 module.exports = (webserver) => {
@@ -111,6 +112,10 @@ module.exports = (webserver) => {
                 if (backendsError) {
                     return res.status(backendsError.status).json({ error: backendsError.error });
                 }
+                const pinError = validateExternalTranslator(req.body.config);
+                if (pinError) {
+                    return res.status(pinError.status).json({ error: pinError.error });
+                }
                 const config = await Model.TranscriberProfile.create({
                         ...extendTranscriberProfile(cryptTranscriberProfileKey(req.body)),
                         meta: req.body.meta || null
@@ -163,6 +168,10 @@ module.exports = (webserver) => {
                     ...config.config,
                     ...req.body.config
                 };
+                const pinError = validateExternalTranslator(mergedConfig);
+                if (pinError) {
+                    return res.status(pinError.status).json({ error: pinError.error });
+                }
 
                 const backendsError = validateBackends(mergedConfig);
                 if (backendsError) {

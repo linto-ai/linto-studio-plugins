@@ -88,6 +88,10 @@ function bcp47Equal(a, b) {
     return bcp47(a).format().toLowerCase() === bcp47(b).format().toLowerCase();
 }
 
+function isPinned(translator, pin) {
+    return translator.name === pin || (translator.type || translator.name) === pin;
+}
+
 async function enrichTranslations(validatedTranslations, transcriberProfile) {
     if (!validatedTranslations || validatedTranslations.length === 0) return validatedTranslations;
 
@@ -98,15 +102,28 @@ async function enrichTranslations(validatedTranslations, transcriberProfile) {
             .map(t => typeof t === 'string' ? t : t.target)
     );
 
-    const onlineTranslators = await Model.Translator.findAll({ where: { online: true } });
+    const pin = transcriberProfile.config.externalTranslator;
+    const known = await Model.Translator.findAll({ order: [['name', 'ASC']] });
+    const translators = pin ? known.filter(t => isPinned(t, pin)) : known.filter(t => t.online);
+    const covers = (translator, target) => translator.languages && translator.languages.some(lang => bcp47Equal(target, lang));
 
     return validatedTranslations.map(entry => {
-        if (entry.mode === 'external') return entry;
+        if (entry.mode === 'external') {
+            if (!pin || translators.some(t => t.name === entry.translator)) return entry;
+            entry = { target: entry.target, mode: 'discrete' };
+        }
         if ([...discreteLangs].some(lang => bcp47Equal(entry.target, lang))) return entry;
-        for (const translator of onlineTranslators) {
-            if (translator.languages && translator.languages.some(lang => bcp47Equal(entry.target, lang))) {
-                return { target: entry.target, mode: 'external', translator: translator.name };
+        // A pinned service that is down keeps the session on it rather than on another service.
+        const translator = translators.find(t => t.online && covers(t, entry.target)) || translators.find(t => covers(t, entry.target));
+        if (translator) {
+            if (!translator.online) {
+                logger.warn(`Translation target '${entry.target}' has no online instance of the pinned translator '${pin}'; assigned to offline '${translator.name}', translation will start when it comes back.`);
             }
+            return { target: entry.target, mode: 'external', translator: translator.name };
+        }
+        if (pin) {
+            logger.warn(`Translation target '${entry.target}' is not supported by the pinned translator '${pin}'; left as discrete.`);
+            return entry;
         }
         if (logger && logger.warn) {
             logger.warn(`Translation target '${entry.target}' is not advertised by the profile and no online translator supports it; falling back to discrete (provider may default to a different locale).`);

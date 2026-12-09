@@ -137,10 +137,29 @@ const injectExternalTranslations = (profile, onlineTranslators) => {
     }
     config.availableTranslations = {
         discrete: discreteLangs,
-        external: onlineTranslators.map(t => ({ translator: t.name, languages: t.languages }))
+        external: groupTranslators(onlineTranslators, config.externalTranslator)
     };
 
     return profile;
+};
+
+// One entry per translator type, restricted to the instances the profile pins (by type or by name).
+const groupTranslators = (translators, pin) => {
+    const groups = new Map();
+    for (const translator of [...translators].sort((a, b) => a.name.localeCompare(b.name))) {
+        const type = translator.type || translator.name;
+        if (pin && translator.name !== pin && type !== pin) continue;
+        const languages = groups.get(type) || [];
+        groups.set(type, languages.concat((translator.languages || []).filter(lang => !languages.includes(lang))));
+    }
+    return [...groups].map(([translator, languages]) => ({ translator, languages }));
+};
+
+const validateExternalTranslator = (config) => {
+    const pin = config.externalTranslator;
+    if (pin != null && (typeof pin !== 'string' || !pin.trim() || pin.length > 255)) {
+        return { error: 'externalTranslator must be the type or the name of a translator', status: 400 };
+    }
 };
 
 const extendTranscriberProfile = (body) => {
@@ -188,4 +207,5 @@ module.exports = {
     obfuscateTranscriberProfileKey,
     injectExternalTranslations,
     extendTranscriberProfile,
+    validateExternalTranslator,
 };

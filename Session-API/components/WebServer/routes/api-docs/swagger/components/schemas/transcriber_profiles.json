@@ -118,6 +118,12 @@
             "type": "string"
           }
         },
+        "externalTranslator": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 255,
+          "description": "Translation service of the profile: the type or the name of an external translator. Session creation only resolves external translations to the instances of this type, or to the instance of this name, and never to another service (a known offline instance is kept; a language none of them covers stays discrete). GET restricts availableTranslations.external to it, one entry per translator type. Absent or null: any online translator."
+        },
         "key": {
           "type": "string"
         },
@@ -270,6 +276,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "externalTranslator": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 255,
+          "description": "Translation service of the profile: the type or the name of an external translator. Session creation only resolves external translations to the instances of this type, or to the instance of this name, and never to another service (a known offline instance is kept; a language none of them covers stays discrete). GET restricts availableTranslations.external to it, one entry per translator type. Absent or null: any online translator."
         },
         "key": {
           "type": "string"

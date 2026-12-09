@@ -1,0 +1,43 @@
+# Compose overlay used by scenario 25-translator-least-loaded.sh.
+#
+# Two `echo` translators of one type, "echo-a" and "echo-b", on the network of
+# the test stack. They publish no port. DEBUG logs name every translation they
+# publish, which tells which instance translated which channel.
+#
+# Apply with:
+#   docker compose -p emeeting-integration-test \
+#       -f docker-compose.test.yml -f docker-compose.translators.yml \
+#       up -d translator-a translator-b
+
+x-translator: &translator
+  build:
+    context: ../../TranslatorPython
+  mem_limit: 512m
+  depends_on:
+    broker:
+      condition: service_healthy
+  networks:
+    - it-net
+
+services:
+  translator-a:
+    <<: *translator
+    container_name: emeeting-it-translator-a
+    environment:
+      TRANSLATOR_NAME: echo-a
+      TRANSLATOR_TYPE: echo
+      TRANSLATION_PROVIDER: echo
+      BROKER_HOST: broker
+      BROKER_PORT: "1883"
+      LOG_LEVEL: DEBUG
+
+  translator-b:
+    <<: *translator
+    container_name: emeeting-it-translator-b
+    environment:
+      TRANSLATOR_NAME: echo-b
+      TRANSLATOR_TYPE: echo
+      TRANSLATION_PROVIDER: echo
+      BROKER_HOST: broker
+      BROKER_PORT: "1883"
+      LOG_LEVEL: DEBUG

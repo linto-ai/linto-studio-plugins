@@ -24,6 +24,10 @@ class FakeTranscriber extends EventEmitter {
             logger.info(`Fake ASR for session ${session.id}, channel ${channel.id}, endpoint ${config.endpoint}`);
         }
         this.startedAt = null;
+        // A fake profile with `fakeFinalIntervalMs` emits a final at that interval.
+        this.finalIntervalMs = config && config.type === 'fake' ? Number(config.fakeFinalIntervalMs) || 0 : 0;
+        this.lang = config && Array.isArray(config.languages) && config.languages[0] ? config.languages[0].candidate : undefined;
+        this.finalTimer = null;
 
         // Public counters exposed for test inspection
         this.startCount = 0;
@@ -37,6 +41,13 @@ class FakeTranscriber extends EventEmitter {
         this.startCount += 1;
         this.startedAt = new Date().toISOString();
         this.emit('ready');
+        if (this.finalIntervalMs > 0 && !this.finalTimer) {
+            let n = 0;
+            this.finalTimer = setInterval(() => {
+                n += 1;
+                this.emit('transcribed', { text: `Fake caption ${n}.`, lang: this.lang, astart: this.startedAt, start: n, end: n + 1, locutor: null });
+            }, this.finalIntervalMs);
+        }
     }
 
     transcribe(buffer) {
@@ -49,6 +60,8 @@ class FakeTranscriber extends EventEmitter {
 
     stop() {
         this.stopCount += 1;
+        clearInterval(this.finalTimer);
+        this.finalTimer = null;
         this.emit('closed');
     }
 

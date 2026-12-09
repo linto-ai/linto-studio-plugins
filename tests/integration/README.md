@@ -21,6 +21,7 @@ tests/integration/
   fixtures/
     audio.wav                    # 5s mono 16kHz sine wave (generated with ffmpeg)
   docker-compose.failover.yml    # Overlay used by scenario 16 (adds transcriber2)
+  docker-compose.translators.yml # Overlay used by scenario 25 (adds two echo translators)
 ```
 
 ### Multi-instance scenarios
@@ -39,6 +40,14 @@ docker compose -p emeeting-integration-test \
     -f tests/integration/docker-compose.failover.yml \
     rm -fsv transcriber2
 ```
+
+Scenario `25-translator-least-loaded.sh` brings up two `echo` translators of
+one type, `echo-a` and `echo-b`, via `docker-compose.translators.yml` (no host
+port). Its fake profile sets `fakeFinalIntervalMs`, which makes the fake
+engine emit a final every that many milliseconds, so that captions reach the
+translators. It removes the translators on exit; if it dies uncleanly, run the
+same `rm -fsv` with `-f tests/integration/docker-compose.translators.yml` and
+`translator-a translator-b`.
 
 ## Stack
 

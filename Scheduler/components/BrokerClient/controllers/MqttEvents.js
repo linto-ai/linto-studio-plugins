@@ -68,8 +68,8 @@ module.exports = async function () {
         if (action === 'routing') {
           const payload = parsePayload(message, topic);
           if (!payload) break;
-          const { transcriberId, sessionId, channelId, token } = payload;
-          this.chainChannelPersist(sessionId, channelId, () => this.assignRouting(transcriberId, sessionId, channelId, token));
+          const { transcriberId, sessionId, channelId, token, exclude } = payload;
+          this.chainChannelPersist(sessionId, channelId, () => this.assignRouting(transcriberId, sessionId, channelId, token, exclude));
         }
         break;
       case 'translator':

@@ -13,6 +13,7 @@ const ENDED_NOTICE_CLAIM_LENGTH = 'sending:'.length + ENDED_NOTICE_CLAIM_HEX_DIG
 // After a resynchronization, running streams re-announce their backend before
 // any place is given away (see assignRouting).
 const ROUTING_GRACE_MS = 10 * 1000;
+const BACKEND_SKIP_MS = 60 * 1000;
 
 // Captions and translated captions reference their channel, deleted with its
 // session (ON DELETE CASCADE): a foreign-key violation on insert means the
@@ -73,6 +74,8 @@ class BrokerClient extends Component {
     this.resynchronizing = Promise.resolve();
     this.resynchronizedAt = 0;
     this.routingDecisions = Promise.resolve();
+    // Backend name -> time until which no stream is given it.
+    this.skippedBackends = new Map();
     this.sessionsPublication = Promise.resolve();
     this.client.on("ready", () => this.resynchronize());
     this.client.on("error", (err) => {
@@ -1183,15 +1186,16 @@ class BrokerClient extends Component {
   // `backend` (an entry, or null: wait and ask again) or `direct` (the profile
   // has no backends: use its root config), with the request's `token`. A
   // request from a Transcriber that no longer runs the channel's stream gets no
-  // reply.
-  async assignRouting(transcriberId, sessionId, channelId, token) {
+  // reply. `exclude`: backends that failed to start for this stream, never
+  // given back to it and skipped for every stream during BACKEND_SKIP_MS.
+  async assignRouting(transcriberId, sessionId, channelId, token, exclude) {
     await this.resynchronizing;
-    const decision = this.routingDecisions.catch(() => {}).then(() => this._assignRouting(transcriberId, sessionId, channelId, token));
+    const decision = this.routingDecisions.catch(() => {}).then(() => this._assignRouting(transcriberId, sessionId, channelId, token, exclude));
     this.routingDecisions = decision;
     return decision.catch(err => logger.error(`Routing of session ${sessionId}, channel ${channelId} failed: ${err?.message || err}`));
   }
 
-  async _assignRouting(transcriberId, sessionId, channelId, token) {
+  async _assignRouting(transcriberId, sessionId, channelId, token, exclude) {
     const owned = { id: channelId, sessionId, streamStatus: 'active', transcriberId };
     const channel = await Model.Channel.findOne({
       where: owned,
@@ -1204,13 +1208,25 @@ class BrokerClient extends Component {
     if (!Array.isArray(backends) || backends.length === 0) {
       reply.direct = true;
     } else {
-      let entry = backends.find(b => b.name === channel.backend);
-      if (!entry && Date.now() - this.resynchronizedAt >= ROUTING_GRACE_MS) {
-        entry = await this._firstFreeBackend(backends);
-        if (entry) {
-          const [updated] = await Model.Channel.update({ backend: entry.name }, { where: owned });
-          if (updated !== 1) return;
-        }
+      const excluded = Array.isArray(exclude) ? exclude : [];
+      const now = Date.now();
+      // The stream sends its exclusions with every request: only the one that
+      // gives back the backend it holds reports a new failure.
+      const failed = excluded.includes(channel.backend);
+      if (failed) {
+        logger.warn(`Backend ${channel.backend} failed to start for session ${sessionId}, channel ${channelId}: skipped for ${BACKEND_SKIP_MS / 1000} s`);
+        this.skippedBackends.set(channel.backend, now + BACKEND_SKIP_MS);
+      }
+      const held = failed ? undefined : backends.find(b => b.name === channel.backend);
+      let entry = held;
+      if (!entry && now - this.resynchronizedAt >= ROUTING_GRACE_MS) {
+        const candidates = backends.filter(b => !excluded.includes(b.name) && !(this.skippedBackends.get(b.name) > now));
+        entry = candidates.length ? await this._firstFreeBackend(candidates) : undefined;
+      }
+      const name = entry ? entry.name : null;
+      if (!held && name !== channel.backend) {
+        const [updated] = await Model.Channel.update({ backend: name }, { where: owned });
+        if (updated !== 1) return;
       }
       reply.backend = entry ? (({ capacity, ...rest }) => rest)(entry) : null;
     }

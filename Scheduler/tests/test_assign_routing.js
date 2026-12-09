@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { describe, it, afterEach } = require('mocha');
+const { describe, it, beforeEach, afterEach } = require('mocha');
 const { buildModel, loadBrokerClient, uninstallMocks, Op } = require('./helpers');
 
 const BACKENDS = [
@@ -202,10 +202,82 @@ describe('BrokerClient.assignRouting()', () => {
         const calls = [];
         client.assignRouting = async (...args) => { calls.push(args); };
         await require('../components/BrokerClient/controllers/MqttEvents.js').call(client);
-        client.client.emit('message', 'transcriber/out/t1/routing', Buffer.from(JSON.stringify({ transcriberId: 't1', sessionId: 's', channelId: 1, token: 'tok' })));
+        client.client.emit('message', 'transcriber/out/t1/routing', Buffer.from(JSON.stringify({ transcriberId: 't1', sessionId: 's', channelId: 1, token: 'tok', exclude: ['b1'] })));
         await client.channelPersistChains.get('s_1');
-        assert.deepStrictEqual(calls, [['t1', 's', 1, 'tok']]);
+        assert.deepStrictEqual(calls, [['t1', 's', 1, 'tok', ['b1']]]);
         assert.ok(client.subs.includes('transcriber/out/+/routing'));
+    });
+});
+
+describe('BrokerClient.assignRouting() with backends that failed to start', () => {
+    const realNow = Date.now;
+    let now;
+
+    beforeEach(() => {
+        now = realNow();
+        Date.now = () => now;
+    });
+    afterEach(() => {
+        Date.now = realNow;
+        uninstallMocks();
+    });
+
+    const names = (publishes) => publishes.map(p => p.payload.backend && p.payload.backend.name);
+
+    it('takes the failed backend from the channel and gives the next one', async () => {
+        const store = makeStore([channel(1, 't1', { backend: 'b1' })]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        assert.deepStrictEqual(names(publishes), ['b2']);
+        assert.strictEqual(store.rows[0].backend, 'b2');
+    });
+
+    it('clears the column and answers null when every other backend is full', async () => {
+        const store = makeStore([channel(1, 't1', { backend: 'b1' }), channel(2, 't1', { backend: 'b2' })]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        assert.deepStrictEqual(names(publishes), [null]);
+        assert.deepStrictEqual(store.rows.map(r => r.backend), [null, 'b2']);
+    });
+
+    it('answers null when every backend is excluded', async () => {
+        const store = makeStore([channel(1, 't1', { backend: 'b2' })]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1', 'b2']);
+        assert.deepStrictEqual(names(publishes), [null]);
+        assert.strictEqual(store.rows[0].backend, null);
+    });
+
+    it('skips the failed backend for every stream during a minute, then gives it again', async () => {
+        const store = makeStore([channel(1, 't1', { backend: 'b1' }), channel(2, 't2'), channel(3, 't2')], [...BACKENDS, { name: 'b3', endpoint: 'ws://gpu3' }]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        await client.assignRouting('t2', 's', 2);
+        now += 59 * 1000;
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        assert.deepStrictEqual(names(publishes), ['b2', 'b3', 'b2'], 'a repeated exclusion does not extend the skip');
+        now += 1000;
+        await client.assignRouting('t2', 's', 3);
+        assert.deepStrictEqual(names(publishes).slice(3), ['b1']);
+    });
+
+    it('never gives the stream a backend it excluded, even after the skip', async () => {
+        const store = makeStore([channel(1, 't1', { backend: 'b1' }), channel(2, 't1', { backend: 'b2' })]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        now += 2 * 60 * 1000;
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        assert.deepStrictEqual(names(publishes), [null, null]);
+        assert.strictEqual(store.rows[0].backend, null);
+    });
+
+    it('records nothing for a Transcriber that no longer runs the channel', async () => {
+        const store = makeStore([channel(1, 't2', { backend: 'b1' }), channel(2)], [{ name: 'b1', endpoint: 'ws://gpu1' }, BACKENDS[1]]);
+        const { client, publishes } = await load(store);
+        await client.assignRouting('t1', 's', 1, undefined, ['b1']);
+        await client.assignRouting('t1', 's', 2);
+        assert.deepStrictEqual(names(publishes), ['b1']);
+        assert.strictEqual(store.rows[0].backend, 'b1');
     });
 });
 

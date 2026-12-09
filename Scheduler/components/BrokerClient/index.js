@@ -22,6 +22,17 @@ function isChannelGone(err) {
   return err && err.name === 'SequelizeForeignKeyConstraintError';
 }
 
+const isShortString = (value) => typeof value === 'string' && value.length > 0 && value.length <= 255;
+
+// A retained status outlives the translator that wrote it: check it before it reaches the database.
+function isValidTranslatorStatus(status) {
+  if (!status || typeof status !== 'object' || !isShortString(status.name)) return false;
+  if (!status.online) return true;
+  return Array.isArray(status.languages) && status.languages.every(isShortString)
+    && (status.type == null || isShortString(status.type))
+    && (status.capacity == null || (Number.isInteger(status.capacity) && status.capacity > 0));
+}
+
 class BrokerClient extends Component {
 
   static states = {
@@ -1071,17 +1082,27 @@ class BrokerClient extends Component {
   // ###### TRANSLATOR STATUS ######
 
   async registerTranslator(translator) {
+    if (!isValidTranslatorStatus(translator)) {
+      logger.warn(`Ignoring malformed translator status: ${JSON.stringify(translator)}`);
+      return;
+    }
     await Model.Translator.upsert({
       name: translator.name,
+      type: translator.type || translator.name,
       languages: translator.languages,
+      capacity: translator.capacity ?? null,
       online: true
     });
     logger.debug(`Translator ${translator.name} registered (${translator.languages.length} languages)`);
   }
 
   async unregisterTranslator(translator) {
+    if (!isValidTranslatorStatus(translator)) {
+      logger.warn(`Ignoring malformed translator status: ${JSON.stringify(translator)}`);
+      return;
+    }
     await Model.Translator.update(
-      { online: false, languages: [] },
+      { online: false },
       { where: { name: translator.name } }
     );
     logger.debug(`Translator ${translator.name} offline`);

@@ -124,7 +124,14 @@ test-unit-visiobotservice:
 		echo "==> SKIP VisioBotService tests: 'uv' not found (install: https://docs.astral.sh/uv/)"; \
 	fi
 
-test-unit: test-unit-transcriber test-unit-sessionapi test-unit-scheduler test-unit-botservice test-unit-visiobotservice
+test-unit-translator:
+	@if command -v uv >/dev/null 2>&1; then \
+		cd TranslatorPython && uv run --extra dev pytest -q; \
+	else \
+		echo "==> SKIP TranslatorPython tests: 'uv' not found (install: https://docs.astral.sh/uv/)"; \
+	fi
+
+test-unit: test-unit-transcriber test-unit-sessionapi test-unit-scheduler test-unit-botservice test-unit-visiobotservice test-unit-translator
 
 # ---------------------------------------------------------------------------
 # Full test suite — CI-style. Long but exhaustive.
@@ -151,4 +158,4 @@ test-all:
 .PHONY: run-docker-dev run-dev down-docker-dev run-docker-prod clean-node-modules clean-docker-node-modules check-linto-studio
 .PHONY: install-local $(PACKAGE_DIRS)
 .PHONY: test-integration test-integration-up test-integration-down test-integration-logs test-integration-smoke test-integration-harness
-.PHONY: test-unit-deps test-unit test-unit-transcriber test-unit-sessionapi test-unit-scheduler test-unit-botservice test-unit-visiobotservice test-all
+.PHONY: test-unit-deps test-unit test-unit-transcriber test-unit-sessionapi test-unit-scheduler test-unit-botservice test-unit-visiobotservice test-unit-translator test-all

@@ -176,7 +176,13 @@ A `voxstral` or `openai_streaming` profile (and the `fake` test engine) can list
 }
 ```
 
-**Nothing is routed yet: every stream still uses the root `endpoint`.** The Session-API only stores and validates the list.
+Each stream of a channel on such a profile goes to the first backend, in list order, that has room. A backend's load is the number of active channels it serves, counted by backend name across all profiles: two profiles listing the same name share its places. A backend without `capacity` always has room.
+
+- **When every backend is full, the stream is not refused.** The connection stays open, the audio waits in the circular buffer, and transcription starts as soon as a place is free (the Transcriber asks again every 5 s). While a stream waits for a place, its transcription and its recording keep only the last 10 seconds (`MAX_AUDIO_BUFFER`), and a stream that ends before it gets a place records nothing.
+- A stream keeps its backend until it ends, also while its session is paused. A connection that replaces the channel's running stream on the same Transcriber, before that stream is reported inactive, gets its backend back; after a clean stop the place is given back and may go to a waiting stream.
+- If the Scheduler does not answer the first three requests of a stream (about 11 s), the stream starts on the root `endpoint`, unrouted and not counted, as with a profile without backends. Once the Scheduler has answered a stream, even `null`, the stream never falls back to the root `endpoint`: it keeps waiting and asking, also while the Scheduler restarts. A Transcriber of an older version always uses the root `endpoint`.
+- Routing only applies to a channel with live transcripts on. A per-participant bot stream (`TRANSCRIBER_PERSTREAM_DIARIZATION`) on a profile with backends is transcribed as one mixed stream.
+- The backend serving a channel is stored in `channels.backend`, which the sessions API does not return. How streams, Transcribers and the Scheduler share it: [doc/production-topology.md](doc/production-topology.md#backends-of-a-transcriber-profile).
 
 - An entry is `{name, endpoint, capacity?, model?, type?}`. `name` is required, unique in the profile and matches `[A-Za-z0-9._-]{1,64}`. `endpoint` is required. `capacity` is an integer of at least 1; without it the backend is unlimited. `type`, if present, equals the profile type. Any other key is refused, so an entry carries no secret: the API key stays at the root and is shared by all backends.
 - The root `endpoint` stays required. A profile without `backends`, or with `null` or `[]`, behaves as before.

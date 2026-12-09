@@ -70,7 +70,7 @@
                 }
               },
               "voxstral-backends": {
-                "summary": "Voxstral profile with two backends (not routed yet: streams use the root endpoint)",
+                "summary": "Voxstral profile with two backends (each stream goes to the first one that has room)",
                 "value": {
                   "config": {
                     "type": "voxstral",

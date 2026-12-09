@@ -326,7 +326,7 @@
     "TranscriberProfileBackends": {
       "type": "array",
       "nullable": true,
-      "description": "Optional. Several addresses of the same engine, each with a capacity in simultaneous streams. Accepted for the voxstral, openai_streaming and fake types only. Absent, null or [] means a profile without backends; on PUT, send null or [] to remove them (the config is merged, an omitted key is kept). The root endpoint stays required. Not used for routing yet: every stream still uses the root endpoint.",
+      "description": "Optional. Several addresses of the same engine, each with a capacity in simultaneous streams. Accepted for the voxstral, openai_streaming and fake types only. Absent, null or [] means a profile without backends; on PUT, send null or [] to remove them (the config is merged, an omitted key is kept). The root endpoint stays required. Each stream goes to the first backend, in list order, that has room; when all are full it waits for a place.",
       "items": {
         "type": "object",
         "additionalProperties": false,

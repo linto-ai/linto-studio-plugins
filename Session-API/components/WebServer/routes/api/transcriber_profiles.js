@@ -5,6 +5,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 // tests can exercise the exact same code the route runs (no re-implementation).
 const {
     validateTranscriberProfile,
+    validateBackends,
     bundleAmazonCredentials,
     cryptTranscriberProfileKey,
     obfuscateTranscriberProfileKey,
@@ -106,6 +107,10 @@ module.exports = (webserver) => {
                 if (validationResult) {
                     return res.status(validationResult.status).json({ error: validationResult.error });
                 }
+                const backendsError = validateBackends(req.body.config);
+                if (backendsError) {
+                    return res.status(backendsError.status).json({ error: backendsError.error });
+                }
                 const config = await Model.TranscriberProfile.create({
                         ...extendTranscriberProfile(cryptTranscriberProfileKey(req.body)),
                         meta: req.body.meta || null
@@ -158,6 +163,11 @@ module.exports = (webserver) => {
                     ...config.config,
                     ...req.body.config
                 };
+
+                const backendsError = validateBackends(mergedConfig);
+                if (backendsError) {
+                    return res.status(backendsError.status).json({ error: backendsError.error });
+                }
 
                 // Handle API key encryption if a new key is provided
                 if (req.body.config.key) {

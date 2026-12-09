@@ -68,6 +68,23 @@
                   },
                   "quickMeeting": false
                 }
+              },
+              "voxstral-backends": {
+                "summary": "Voxstral profile with two backends (not routed yet: streams use the root endpoint)",
+                "value": {
+                  "config": {
+                    "type": "voxstral",
+                    "name": "LinTO Live",
+                    "description": "Voxtral realtime",
+                    "languages": [{ "candidate": "fr-FR" }, { "candidate": "en-US" }],
+                    "endpoint": "ws://gpu1:8000",
+                    "backends": [
+                      { "name": "voxtral-1", "endpoint": "ws://gpu1:8000", "capacity": 4 },
+                      { "name": "voxtral-2", "endpoint": "ws://gpu2:8000", "capacity": 12 }
+                    ]
+                  },
+                  "quickMeeting": false
+                }
               }
             }
           },
@@ -143,7 +160,7 @@
         "transcriber_profiles"
       ],
       "summary": "Update a transcriber config by ID (partial update)",
-      "description": "Updates a transcriber profile with partial data. Only fields provided in the request body will be updated. The config field is merged with the existing configuration. For Amazon profiles, use **multipart/form-data** to update certificate (.crt) and/or privateKey (.pem) files. Private keys **must** be in PKCS#8 format - convert if needed: `openssl pkcs8 -topk8 -in old.pem -out new.pem`. For **Google** profiles, omit `config.credentials` to keep the stored service-account key, or send a new full service-account JSON to replace it.",
+      "description": "Updates a transcriber profile with partial data. Only fields provided in the request body will be updated. The config field is merged with the existing configuration. For Amazon profiles, use **multipart/form-data** to update certificate (.crt) and/or privateKey (.pem) files. Private keys **must** be in PKCS#8 format - convert if needed: `openssl pkcs8 -topk8 -in old.pem -out new.pem`. For **Google** profiles, omit `config.credentials` to keep the stored service-account key, or send a new full service-account JSON to replace it. `config.backends` is validated on the merged config; send `null` or `[]` to remove it.",
       "parameters": [
         {
           "name": "id",

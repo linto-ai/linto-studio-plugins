@@ -156,6 +156,33 @@ curl -X PUT http://localhost:8000/v1/sessions/{sessionId}/pause
 curl -X PUT http://localhost:8000/v1/sessions/{sessionId}/resume
 ```
 
+### Transcriber profile backends
+
+A `voxstral` or `openai_streaming` profile (and the `fake` test engine) can list several addresses of the same engine in `config.backends`, each with a capacity in simultaneous streams:
+
+```json
+{
+  "config": {
+    "type": "voxstral",
+    "name": "LinTO Live",
+    "description": "Voxtral realtime",
+    "languages": [{ "candidate": "fr-FR" }, { "candidate": "en-US" }],
+    "endpoint": "ws://gpu1:8000",
+    "backends": [
+      { "name": "voxtral-1", "endpoint": "ws://gpu1:8000", "capacity": 4 },
+      { "name": "voxtral-2", "endpoint": "ws://gpu2:8000", "capacity": 12 }
+    ]
+  }
+}
+```
+
+**Nothing is routed yet: every stream still uses the root `endpoint`.** The Session-API only stores and validates the list.
+
+- An entry is `{name, endpoint, capacity?, model?, type?}`. `name` is required, unique in the profile and matches `[A-Za-z0-9._-]{1,64}`. `endpoint` is required. `capacity` is an integer of at least 1; without it the backend is unlimited. `type`, if present, equals the profile type. Any other key is refused, so an entry carries no secret: the API key stays at the root and is shared by all backends.
+- The root `endpoint` stays required. A profile without `backends`, or with `null` or `[]`, behaves as before.
+- POST and PUT validate `backends` and answer `400` with the faulty entry in the message. PUT merges the config, so a key left out of the body is kept: send `"backends": null` or `[]` to remove the list.
+- The engine of a backend receives the root config completed by the entry, without `backends`, the entry `name` and `capacity` (`mergeBackendConfig` in `lib`).
+
 
 ## Routes
 

@@ -164,6 +164,9 @@
         "projectId": {
           "type": "string",
           "description": "Google Cloud project ID override (falls back to project_id from the service-account credentials)"
+        },
+        "backends": {
+          "$ref": "#/components/schemas/TranscriberProfileBackends"
         }
       },
       "oneOf": [
@@ -314,7 +317,48 @@
         "projectId": {
           "type": "string",
           "description": "Google Cloud project ID override (falls back to project_id from the service-account credentials)"
+        },
+        "backends": {
+          "$ref": "#/components/schemas/TranscriberProfileBackends"
         }
       }
+    },
+    "TranscriberProfileBackends": {
+      "type": "array",
+      "nullable": true,
+      "description": "Optional. Several addresses of the same engine, each with a capacity in simultaneous streams. Accepted for the voxstral, openai_streaming and fake types only. Absent, null or [] means a profile without backends; on PUT, send null or [] to remove them (the config is merged, an omitted key is kept). The root endpoint stays required. Not used for routing yet: every stream still uses the root endpoint.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "endpoint"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "description": "Unique in the profile"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Address of this backend, replaces the root endpoint"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Simultaneous streams. Absent: unlimited"
+          },
+          "model": {
+            "type": "string",
+            "description": "Replaces the root model for this backend"
+          },
+          "type": {
+            "type": "string",
+            "description": "If present, must equal the profile type"
+          }
+        }
+      },
+      "example": [
+        { "name": "voxtral-1", "endpoint": "ws://gpu1:8000", "capacity": 4 },
+        { "name": "voxtral-2", "endpoint": "ws://gpu2:8000", "capacity": 12 }
+      ]
     }
   }

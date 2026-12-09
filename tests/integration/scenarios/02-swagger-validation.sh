@@ -140,6 +140,18 @@ for path in "${!response_expected[@]}"; do
 done
 harness::ok "all pause/resume/stop/delete endpoints use shared 4xx responses"
 
+harness::log "checking transcriber profile backends schema"
+PROFILES_SCHEMA_FILE="${SWAGGER_DIR}/components/schemas/transcriber_profiles.json"
+jq empty "${SWAGGER_DIR}/api/transcriber_profiles.json"
+for schema in TranscriberProfileData TranscriberProfilePartialData; do
+    if ! jq -e ".${schema}.properties.backends.\"\$ref\" == \"#/components/schemas/TranscriberProfileBackends\"" "${PROFILES_SCHEMA_FILE}" >/dev/null; then
+        harness::err "${schema}.backends does not reference TranscriberProfileBackends"
+        exit 1
+    fi
+done
+jq -e '.TranscriberProfileBackends.items.required == ["name", "endpoint"]' "${PROFILES_SCHEMA_FILE}" >/dev/null
+harness::ok "transcriber profile backends schema is defined"
+
 # 4. Best-effort live check — only if the API is reachable.
 SWAGGER_URL_CANDIDATES=(
     "${HARNESS_API_BASE}/api-docs"

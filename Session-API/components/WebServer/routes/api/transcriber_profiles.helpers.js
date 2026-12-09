@@ -52,6 +52,40 @@ const validateTranscriberProfile = (body, update = false) => {
     }
 };
 
+const BACKEND_TYPES = ['voxstral', 'openai_streaming', 'fake'];
+const BACKEND_KEYS = ['name', 'endpoint', 'capacity', 'model', 'type'];
+const BACKEND_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
+const validateBackends = (config) => {
+    const backends = config.backends;
+    const invalid = (error) => ({ error, status: 400 });
+    if (backends === undefined || backends === null) return;
+    if (!Array.isArray(backends)) return invalid('config.backends must be an array');
+    if (backends.length === 0) return;
+    if (!BACKEND_TYPES.includes(config.type)) {
+        return invalid(`config.backends is not supported for type "${config.type}" (supported: ${BACKEND_TYPES.join(', ')})`);
+    }
+    const names = new Set();
+    for (const [i, entry] of backends.entries()) {
+        let label = `config.backends[${i}]`;
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return invalid(`${label} must be an object`);
+        if (typeof entry.name !== 'string' || !BACKEND_NAME.test(entry.name)) {
+            return invalid(`${label}: name is required and must match [A-Za-z0-9._-]{1,64}`);
+        }
+        label = `${label} "${entry.name}"`;
+        const unknown = Object.keys(entry).filter(key => !BACKEND_KEYS.includes(key));
+        if (unknown.length) return invalid(`${label}: unknown key ${unknown.join(', ')} (allowed: ${BACKEND_KEYS.join(', ')})`);
+        if (names.has(entry.name)) return invalid(`${label}: duplicate name`);
+        names.add(entry.name);
+        if (typeof entry.endpoint !== 'string' || !entry.endpoint) return invalid(`${label}: endpoint is required`);
+        if ('capacity' in entry && !(Number.isInteger(entry.capacity) && entry.capacity >= 1)) {
+            return invalid(`${label}: capacity must be an integer >= 1`);
+        }
+        if ('model' in entry && typeof entry.model !== 'string') return invalid(`${label}: model must be a string`);
+        if ('type' in entry && entry.type !== config.type) return invalid(`${label}: type must be "${config.type}"`);
+    }
+};
+
 const bundleAmazonCredentials = (certificate, privateKey, passphrase) => {
     // Bundle certificate, private key, and passphrase into a JSON string
     const bundle = JSON.stringify({
@@ -148,6 +182,7 @@ const extendTranscriberProfile = (body) => {
 module.exports = {
     isValidLocale,
     validateTranscriberProfile,
+    validateBackends,
     bundleAmazonCredentials,
     cryptTranscriberProfileKey,
     obfuscateTranscriberProfileKey,

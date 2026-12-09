@@ -562,7 +562,7 @@ Several translator processes can run side by side, one engine endpoint each, und
 | `name` | Instance name (`TRANSLATOR_NAME`), the value stamped in `externalTranslations[].translator` |
 | `type` | Service the instance belongs to (`TRANSLATOR_TYPE`). The Scheduler stores the name when it is absent (older translators) |
 | `languages` | Target language codes (`TRANSLATOR_LANGUAGES`) |
-| `capacity` | Optional. (channel, target language) pairs the instance is sized for (`TRANSLATOR_CAPACITY`) |
+| `capacity` | Optional. (channel, target language) pairs the instance is sized for (`TRANSLATOR_CAPACITY`), a weight in the choice of the instance when a stream starts |
 
 **Offline (LWT, published by broker on disconnect):**
 ```json
@@ -651,11 +651,22 @@ A transcriber profile can set `config.externalTranslator` to the type or the nam
 { "config": { "type": "voxstral", "name": "LinTO Live", "externalTranslator": "gemma", ... } }
 ```
 
-- At session creation, the external translations of the profile's channels only go to the pinned instances: the first online one, by name, that supports the target language.
+- At session creation, the external translations of the profile's channels only go to the pinned instances: the first online one, by name, that supports the target language. When a stream starts, the least loaded of them is chosen (below).
 - If none of them is online, a known offline instance that supports the language is stored with a warning, and translation starts when it comes back. If none supports the language, the entry stays `discrete` and a warning is logged. A pinned profile never falls back to another translation service.
 - `availableTranslations.external` only lists the pinned service.
 - Without `externalTranslator` (or with `null`), any online translator is used, as before.
 - The value is validated on `POST` and `PUT /transcriber_profiles`. Send `null` to remove the pin: `PUT` merges `config`.
+
+### Choosing the Translator Instance When a Stream Starts
+
+The instance stored at session creation is only a first choice: when a stream starts, the Scheduler gives each external translation of its channel the least loaded instance of its service, and the Transcriber stamps the next captions with it.
+
+- The service is the pinned one (`externalTranslator`), else the type of the instance stored, else any translator. The candidates are its online instances that support the target language.
+- The load of an instance is the number of external translations stamped with its name on the active channels, the starting channel excepted. If every candidate announces a `capacity`, the lowest load / capacity wins; otherwise the lowest load.
+- The instance stored is kept while it is online, in the service and not more loaded than the best candidate. An unknown or offline instance is replaced. Without any online candidate, nothing changes.
+- Translation never waits: an instance at capacity is still used. `discrete` translations are never changed.
+- The choice is written to `channels.translations[].translator`. Running streams are not moved when an instance comes or goes: an instance that goes offline for good leaves its running streams untranslated until they end.
+- If the Scheduler does not answer, or is of an older version, the instance stored at session creation is used. How the request and the reply travel: [doc/production-topology.md](doc/production-topology.md#translator-instances).
 
 ### Translator Module
 

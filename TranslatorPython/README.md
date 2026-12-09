@@ -83,7 +83,7 @@ Announced in the retained status `translator/out/<TRANSLATOR_NAME>/status`, as
 |---|---|---|
 | `TRANSLATOR_TYPE` | `TRANSLATOR_NAME` | Translation service of the instance. Run one process per engine endpoint, each under its own `TRANSLATOR_NAME`, with the same `TRANSLATOR_TYPE`: a transcriber profile pins the type (or one name) in `config.externalTranslator`. |
 | `TRANSLATOR_LANGUAGES` | the 24 official EU languages | Comma-separated target codes the instance accepts. |
-| `TRANSLATOR_CAPACITY` | not announced | Positive integer: (channel, target language) pairs the instance is sized for. Declared, not measured. |
+| `TRANSLATOR_CAPACITY` | not announced | Positive integer: (channel, target language) pairs the instance is sized for. Declared, not measured. When every instance of a service announces one, a starting stream goes to the instance with the lowest load / capacity; otherwise to the lowest load. |
 
 Deprecated and ignored (a warning is logged at startup if still set): `PARTIAL_DEBOUNCE_MS`,
 `MAX_HOLD_SECONDS`.

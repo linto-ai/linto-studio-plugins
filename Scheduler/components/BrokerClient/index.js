@@ -10,6 +10,9 @@ const ENDED_NOTICE_LEASE_MS = 60 * 1000;
 // column (STRING(64), see the endedNotice migration and lib's model).
 const ENDED_NOTICE_CLAIM_HEX_DIGITS = 16;
 const ENDED_NOTICE_CLAIM_LENGTH = 'sending:'.length + ENDED_NOTICE_CLAIM_HEX_DIGITS;
+// After a resynchronization, running streams re-announce their backend before
+// any place is given away (see assignRouting).
+const ROUTING_GRACE_MS = 10 * 1000;
 
 // Captions and translated captions reference their channel, deleted with its
 // session (ON DELETE CASCADE): a foreign-key violation on insert means the
@@ -35,7 +38,7 @@ class BrokerClient extends Component {
     this.uniqueId = 'scheduler'
     this.state = CONNECTING;
     this.pub = `scheduler`;
-    this.subs = [`transcriber/out/+/status`, `transcriber/out/+/+/final`, `transcriber/out/+/+/final/translations`, `transcriber/out/+/session`, `scheduler/in/#`, `translator/out/+/status`, `botservice/out/+/status`, `botservice/out/+/bot-error`]
+    this.subs = [`transcriber/out/+/status`, `transcriber/out/+/+/final`, `transcriber/out/+/+/final/translations`, `transcriber/out/+/session`, `transcriber/out/+/routing`, `scheduler/in/#`, `translator/out/+/status`, `botservice/out/+/status`, `botservice/out/+/bot-error`]
     this.state = CONNECTING;
     this.timeoutId = null
     this.emit("connecting");
@@ -68,6 +71,8 @@ class BrokerClient extends Component {
     //Scheduler online status is required for other components to publish their status, ensuing synchronization of the system
     this.client = new MqttClient({ uniqueId: this.uniqueId, pub: this.pub, subs: this.subs, retain: true });
     this.resynchronizing = Promise.resolve();
+    this.resynchronizedAt = 0;
+    this.routingDecisions = Promise.resolve();
     this.sessionsPublication = Promise.resolve();
     this.client.on("ready", () => this.resynchronize());
     this.client.on("error", (err) => {
@@ -108,6 +113,7 @@ class BrokerClient extends Component {
     const resync = this.resynchronizing.then(async () => {
       try {
         await this.resetSessions();
+        this.resynchronizedAt = Date.now();
         await Model.Translator.update({ online: false }, { where: { updatedAt: { [Model.Op.lt]: connectedAt } } });
       } catch (err) {
         logger.error(`Failed to reset the sessions and translators on connecting to the broker: ${err?.message || err}`);
@@ -1078,8 +1084,11 @@ class BrokerClient extends Component {
     logger.debug(`Translator ${translator.name} offline`);
   }
 
-  async updateSession(transcriberId, sessionId, channelId, newStreamStatus) {
+  // `backend`: the backend a running stream re-announces itself on (see
+  // assignRouting), taken back with no capacity check.
+  async updateSession(transcriberId, sessionId, channelId, newStreamStatus, backend) {
     logger.debug(`Updating session activity: ${sessionId} --> channel id: ${channelId} streamStatus ${newStreamStatus}`);
+    await this.resynchronizing;
     const transaction = await Model.sequelize.transaction();
 
     try {
@@ -1114,10 +1123,14 @@ class BrokerClient extends Component {
         whereClause.transcriberId = transcriberId;
       }
 
-      await Model.Channel.update(
-        { streamStatus: newStreamStatus, transcriberId: newTranscriberId },
-        { where: whereClause, transaction }
-      );
+      const channelValues = { streamStatus: newStreamStatus, transcriberId: newTranscriberId };
+      if (newStreamStatus === 'active') {
+        // A replayed 'active' of the stream already running keeps its backend.
+        channelValues.backend = typeof backend === 'string' ? backend : Model.sequelize.literal(
+          `CASE WHEN "streamStatus" = 'active' AND "transcriberId" = ${Model.sequelize.escape(transcriberId)} THEN "backend" ELSE NULL END`
+        );
+      }
+      await Model.Channel.update(channelValues, { where: whereClause, transaction });
 
       const escapedSessionId = Model.sequelize.escape(sessionId);
 
@@ -1161,6 +1174,56 @@ class BrokerClient extends Component {
       await transaction.rollback();
       logger.error(`Error updating session ${sessionId}:`, error);
     }
+  }
+
+  // A Transcriber asks which backend of the channel's profile its stream goes
+  // to. Decisions are taken one at a time: two streams asking for the last
+  // place are served one after the other. A backend's load is the number of
+  // active channels holding its name, whatever their profile. The reply is
+  // `backend` (an entry, or null: wait and ask again) or `direct` (the profile
+  // has no backends: use its root config), with the request's `token`. A
+  // request from a Transcriber that no longer runs the channel's stream gets no
+  // reply.
+  async assignRouting(transcriberId, sessionId, channelId, token) {
+    await this.resynchronizing;
+    const decision = this.routingDecisions.catch(() => {}).then(() => this._assignRouting(transcriberId, sessionId, channelId, token));
+    this.routingDecisions = decision;
+    return decision.catch(err => logger.error(`Routing of session ${sessionId}, channel ${channelId} failed: ${err?.message || err}`));
+  }
+
+  async _assignRouting(transcriberId, sessionId, channelId, token) {
+    const owned = { id: channelId, sessionId, streamStatus: 'active', transcriberId };
+    const channel = await Model.Channel.findOne({
+      where: owned,
+      attributes: ['id', 'backend'],
+      include: [{ model: Model.TranscriberProfile, attributes: ['config'], as: 'transcriberProfile' }]
+    });
+    if (!channel) return;
+    const backends = channel.transcriberProfile?.config?.backends;
+    const reply = { sessionId, channelId, token };
+    if (!Array.isArray(backends) || backends.length === 0) {
+      reply.direct = true;
+    } else {
+      let entry = backends.find(b => b.name === channel.backend);
+      if (!entry && Date.now() - this.resynchronizedAt >= ROUTING_GRACE_MS) {
+        entry = await this._firstFreeBackend(backends);
+        if (entry) {
+          const [updated] = await Model.Channel.update({ backend: entry.name }, { where: owned });
+          if (updated !== 1) return;
+        }
+      }
+      reply.backend = entry ? (({ capacity, ...rest }) => rest)(entry) : null;
+    }
+    this.client.publish(`transcriber/in/${transcriberId}/routing`, reply, 1, false, true);
+  }
+
+  async _firstFreeBackend(backends) {
+    const counts = await Model.Channel.count({
+      where: { streamStatus: 'active', backend: { [Model.Op.in]: backends.map(b => b.name) } },
+      group: ['backend']
+    });
+    const load = new Map(counts.map(c => [c.backend, Number(c.count)]));
+    return backends.find(b => b.capacity == null || (load.get(b.name) || 0) < b.capacity);
   }
 
   async resetSessions() {

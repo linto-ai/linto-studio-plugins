@@ -58,9 +58,18 @@ module.exports = async function () {
             transcriberId: transcriberId,
             sessionId: sessionId,
             status: newStreamStatus,
-            channelId: channelId
+            channelId: channelId,
+            backend
           } = payload;
-          this.chainChannelPersist(sessionId, channelId, () => this.updateSession(transcriberId, sessionId, channelId, newStreamStatus));
+          this.chainChannelPersist(sessionId, channelId, () => this.updateSession(transcriberId, sessionId, channelId, newStreamStatus, backend));
+        }
+        // Enqueued on the channel's chain with no await before it, so that it
+        // runs after the 'active' the Transcriber published first.
+        if (action === 'routing') {
+          const payload = parsePayload(message, topic);
+          if (!payload) break;
+          const { transcriberId, sessionId, channelId, token } = payload;
+          this.chainChannelPersist(sessionId, channelId, () => this.assignRouting(transcriberId, sessionId, channelId, token));
         }
         break;
       case 'translator':

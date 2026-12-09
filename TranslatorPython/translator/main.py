@@ -53,8 +53,10 @@ def main() -> None:
         broker_host=config.BROKER_HOST,
         broker_port=config.BROKER_PORT,
         translator_name=config.TRANSLATOR_NAME,
-        languages=config.EU_LANGUAGES,
+        languages=config.TRANSLATOR_LANGUAGES,
         pipeline=pipeline,
+        translator_type=config.TRANSLATOR_TYPE,
+        capacity=config.TRANSLATOR_CAPACITY,
     )
 
     # Wire publish function, through the banner pacer when enabled

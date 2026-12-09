@@ -76,6 +76,15 @@ Provider (TranslateGemma):
 
 Service identity and broker: `TRANSLATOR_NAME` (required), `BROKER_HOST`, `BROKER_PORT`.
 
+Announced in the retained status `translator/out/<TRANSLATOR_NAME>/status`, as
+`{"name", "type", "languages", "capacity"?, "online"}`:
+
+| ENV | Default | Role |
+|---|---|---|
+| `TRANSLATOR_TYPE` | `TRANSLATOR_NAME` | Translation service of the instance. Run one process per engine endpoint, each under its own `TRANSLATOR_NAME`, with the same `TRANSLATOR_TYPE`: a transcriber profile pins the type (or one name) in `config.externalTranslator`. |
+| `TRANSLATOR_LANGUAGES` | the 24 official EU languages | Comma-separated target codes the instance accepts. |
+| `TRANSLATOR_CAPACITY` | not announced | Positive integer: (channel, target language) pairs the instance is sized for. Declared, not measured. |
+
 Deprecated and ignored (a warning is logged at startup if still set): `PARTIAL_DEBOUNCE_MS`,
 `MAX_HOLD_SECONDS`.
 

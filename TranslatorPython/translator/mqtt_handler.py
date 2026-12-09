@@ -30,6 +30,8 @@ class MqttHandler:
         translator_name: str,
         languages: list[str],
         pipeline: Pipeline,
+        translator_type: str | None = None,
+        capacity: int | None = None,
     ) -> None:
         self.broker_host = broker_host
         self.broker_port = broker_port
@@ -38,9 +40,15 @@ class MqttHandler:
         self.pipeline = pipeline
 
         self.status_topic = f"translator/out/{translator_name}/status"
-        self.online_payload = json.dumps(
-            {"name": translator_name, "languages": languages, "online": True}
-        )
+        status = {
+            "name": translator_name,
+            "type": translator_type or translator_name,
+            "languages": languages,
+            "online": True,
+        }
+        if capacity is not None:
+            status["capacity"] = capacity
+        self.online_payload = json.dumps(status)
         self.offline_payload = json.dumps(
             {"name": translator_name, "languages": [], "online": False}
         )

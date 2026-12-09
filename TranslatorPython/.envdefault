@@ -3,6 +3,12 @@
 
 ##### Translator #####
 TRANSLATOR_NAME=gemma
+# Group of interchangeable instances (empty = TRANSLATOR_NAME)
+TRANSLATOR_TYPE=
+# Comma-separated target codes (empty = the 24 official EU languages)
+TRANSLATOR_LANGUAGES=
+# (channel, target language) pairs this instance is sized for (empty = not declared)
+TRANSLATOR_CAPACITY=
 TRANSLATION_PROVIDER=echo # echo or translategemma
 LOG_LEVEL=INFO
 

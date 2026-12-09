@@ -72,3 +72,14 @@ EU_LANGUAGES: list[str] = [
     "ro", "cs", "da", "sv", "fi", "el", "hu", "bg",
     "hr", "sk", "sl", "et", "lv", "lt", "mt", "ga",
 ]
+
+# Announced in the status: instances of one type are interchangeable
+TRANSLATOR_TYPE: str = os.environ.get("TRANSLATOR_TYPE", "").strip() or TRANSLATOR_NAME
+TRANSLATOR_LANGUAGES: list[str] = [
+    lang.strip() for lang in os.environ.get("TRANSLATOR_LANGUAGES", "").split(",") if lang.strip()
+] or EU_LANGUAGES
+_capacity = os.environ.get("TRANSLATOR_CAPACITY", "").strip()
+if _capacity and not (_capacity.isdigit() and int(_capacity) > 0):
+    print("TRANSLATOR_CAPACITY must be a positive integer", file=sys.stderr)
+    sys.exit(1)
+TRANSLATOR_CAPACITY: int | None = int(_capacity) if _capacity else None

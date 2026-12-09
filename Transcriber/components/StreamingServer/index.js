@@ -1200,11 +1200,12 @@ class StreamingServer extends Component {
     if (asr && reply.token === asr.routingToken) asr.setBackend(reply);
   }
 
-  // Streams that hold or wait for a backend, announced again when the
-  // Scheduler or the broker comes back, so their places are counted.
+  // Streams that hold or wait for a backend, or were given their translators,
+  // announced again when the Scheduler or the broker comes back, so their
+  // places and translations are counted.
   routedStreams() {
     return [...this.latestStreams.values()].filter(asr => asr instanceof ASR
-      && !this.stoppingAsrs.has(asr) && (asr.backend || asr.waitingForBackend));
+      && !this.stoppingAsrs.has(asr) && (asr.backend || asr.waitingForBackend || asr.translatorsAssigned));
   }
 
   async startServers() {

@@ -326,6 +326,81 @@ describe('ASR routed to a backend of its profile', () => {
         }
         assert.deepStrictEqual(timers, []);
     });
+
+    describe('translators', () => {
+        const external = (target, translator) => ({ target, mode: 'external', translator });
+        const translatedChannel = () => routedChannel({
+            translations: [{ target: 'de', mode: 'discrete' }, external('fr', 'gemma-a')],
+            transcriberProfile: { config: { type: 'fake', endpoint: 'fake://root', languages: [] } },
+        });
+
+        it('asks three times at most for a stream that is not routed, its engine already started', async () => {
+            const { asr, requests } = await waitingAsr(translatedChannel());
+            const provider = asr.provider;
+            assert.ok(provider, 'the engine does not wait');
+            assert.strictEqual(asr.routed, false);
+            assert.strictEqual(fire(), 1000);
+            assert.strictEqual(fire(), 5000);
+            fire();
+            assert.strictEqual(requests.length, 3);
+            assert.deepStrictEqual(timers, []);
+            assert.strictEqual(asr.provider, provider);
+            assert.strictEqual(asr.channel.translations[1].translator, 'gemma-a', 'the creation choice stays');
+        });
+
+        it('replaces the translations in place on a direct reply, and asks no more', async () => {
+            const channel = translatedChannel();
+            const { asr, requests } = await waitingAsr(channel);
+            const provider = asr.provider;
+            const translations = [{ target: 'de', mode: 'discrete' }, external('fr', 'gemma-b')];
+            asr.setBackend({ direct: true, translations });
+            await settle();
+            assert.strictEqual(channel.translations, translations);
+            assert.strictEqual(asr.translatorsAssigned, true);
+            assert.strictEqual(asr.provider, provider, 'the engine is not restarted');
+            assert.deepStrictEqual(started, ['fake://root']);
+            assert.deepStrictEqual(timers.map(t => t.delay), [1000]);
+            timers.splice(0).forEach(t => t.fn());
+            assert.strictEqual(requests.length, 1);
+            asr.setBackend({ direct: true, translations: [external('fr', 'gemma-c')] });
+            assert.strictEqual(channel.translations, translations, 'a later reply is ignored');
+        });
+
+        it('takes the translators of every reply while it waits for a backend', async () => {
+            const channel = translatedChannel();
+            channel.transcriberProfile.config.backends = BACKENDS;
+            const { asr } = await waitingAsr(channel);
+            asr.setBackend({ backend: null, translations: [external('fr', 'gemma-b')] });
+            assert.deepStrictEqual(channel.translations, [external('fr', 'gemma-b')]);
+            asr.setBackend({ backend: { name: 'b1', endpoint: 'fake://b1' }, translations: [external('fr', 'gemma-c')] });
+            await settle();
+            assert.deepStrictEqual(channel.translations, [external('fr', 'gemma-c')]);
+            assert.deepStrictEqual(started, ['fake://b1']);
+        });
+
+        it('keeps the translations of a reply without any, and of a reply after the stop', async () => {
+            const channel = translatedChannel();
+            const before = channel.translations;
+            const { asr, requests } = await waitingAsr(channel);
+            await asr.flushFinals();
+            asr.setBackend({ direct: true, translations: [external('fr', 'gemma-b')] });
+            assert.strictEqual(channel.translations, before);
+            timers.splice(0).forEach(t => t.fn());
+            assert.strictEqual(requests.length, 1, 'a stopped stream asks no more');
+            const other = await waitingAsr(translatedChannel());
+            other.asr.setBackend({ direct: true });
+            assert.strictEqual(other.asr.translatorsAssigned, false);
+        });
+
+        it('asks nothing for discrete translations only', async () => {
+            const { requests } = await waitingAsr(routedChannel({
+                translations: [{ target: 'de', mode: 'discrete' }],
+                transcriberProfile: { config: { type: 'fake', endpoint: 'fake://root' } },
+            }));
+            assert.strictEqual(requests.length, 0);
+            assert.deepStrictEqual(timers, []);
+        });
+    });
 });
 
 describe('StreamingServer routing', () => {
@@ -391,6 +466,26 @@ describe('StreamingServer routing', () => {
         await settle();
         assert.strictEqual(current.backend, 'b2');
         assert.strictEqual(earlier.provider, null);
+    });
+
+    it('stamps the next caption with the translators of the reply, and re-announces the stream', async () => {
+        const channel = routedChannel({
+            translations: [{ target: 'fr', mode: 'external', translator: 'gemma-a' }],
+            transcriberProfile: { config: { type: 'fake' } },
+        });
+        const stamps = [];
+        streaming.on('final', (caption, sessionId, channelId, stamped) => stamps.push(stamped.translations[0].translator));
+        ws.emit('session-start', { id: 's' }, channel);
+        const asr = streaming.ASRs.get('s_3');
+        assert.deepStrictEqual(events, ['active', `routing s 3 ${asr.routingToken}`]);
+        assert.deepStrictEqual(streaming.routedStreams(), []);
+        asr.emit('final', { segmentId: 1, text: 'a' });
+        streaming.setRouting({ sessionId: 's', channelId: 3, token: asr.routingToken, direct: true,
+            translations: [{ target: 'fr', mode: 'external', translator: 'gemma-b' }] });
+        asr.emit('final', { segmentId: 2, text: 'b' });
+        assert.deepStrictEqual(stamps, ['gemma-a', 'gemma-b']);
+        assert.deepStrictEqual(streaming.routedStreams(), [asr]);
+        await asr.flushFinals();
     });
 
     it('sends no request and re-announces nothing for a profile without backends', async () => {

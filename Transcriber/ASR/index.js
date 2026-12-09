@@ -73,6 +73,9 @@ class ASR extends eventEmitter {
     this.record = options.record !== false;
     this.recordOnly = options.recordOnly === true;
     this.routed = !this.recordOnly && ASR.routes(channel);
+    // A stream that is not routed still asks the Scheduler for its translators.
+    this.asksTranslators = !this.recordOnly && !this.routed && ASR.translatesExternally(channel);
+    this.translatorsAssigned = false;
     // Name of the backend the provider runs on (see setBackend).
     this.backend = null;
     // Sent with each routing request and echoed in the reply: a reply made to
@@ -338,13 +341,40 @@ class ASR extends eventEmitter {
     return !!(channel.enableLiveTranscripts && config && Array.isArray(config.backends) && config.backends.length > 0);
   }
 
+  static translatesExternally(channel) {
+    return !!(channel.enableLiveTranscripts && Array.isArray(channel.translations)
+      && channel.translations.some(t => t && t.mode === 'external'));
+  }
+
+  // The engine has already started: the translators are asked for three times
+  // at most, and the ones chosen at session creation stay without a reply.
+  _askTranslators() {
+    if (!this.asksTranslators || this._translatorRequests !== undefined) return;
+    this._translatorRequests = { sent: 0, timer: null };
+    const ask = () => {
+      if (!this._translatorRequests || this._translatorRequests.sent === 3) return;
+      this._translatorRequests.sent += 1;
+      this.emit('routing-request', []);
+      this._translatorRequests.timer = setTimeout(ask, this._translatorRequests.sent === 1 ? 1000 : 5000);
+    };
+    ask();
+  }
+
+  // Replaces the translations of the channel the captions are stamped from.
+  _setTranslators(translations) {
+    if (!Array.isArray(translations)) return;
+    this.channel.translations = translations;
+    this.translatorsAssigned = true;
+  }
+
   // Asks for a backend ('routing-request') now, after 1 s, then every 5 s,
   // while the audio waits in the buffer. After three requests with no reply,
   // before any reply, the Scheduler is not answering: the provider starts on
   // the root config, as for a profile without backends. Once the Scheduler
   // has answered, even null, the stream waits for good.
   waitForBackend() {
-    if (!this.routed || this._routing !== undefined) return;
+    if (!this.routed) return this._askTranslators();
+    if (this._routing !== undefined) return;
     this._routing = { unanswered: 0, timer: null };
     const ask = (delayMs) => {
       if (this._routing.unanswered >= 3 && !this.schedulerAnswered) {
@@ -366,13 +396,22 @@ class ASR extends eventEmitter {
   stopWaiting() {
     if (this._routing) clearTimeout(this._routing.timer);
     this._routing = null;
+    if (this._translatorRequests) clearTimeout(this._translatorRequests.timer);
+    this._translatorRequests = null;
   }
 
   // The Scheduler's reply: `backend` (an entry of the profile, or null: no
   // place yet) or `direct` (start on the root config). Only the first answer
-  // that is not null counts.
+  // that is not null counts. `translations`, in any reply, replaces the
+  // channel's.
   setBackend(reply) {
+    if (this._translatorRequests) {
+      this.stopWaiting();
+      this._setTranslators(reply.translations);
+      return;
+    }
     if (!this._routing) return;
+    this._setTranslators(reply.translations);
     this.schedulerAnswered = true;
     if (!reply.direct && !reply.backend) return;
     clearTimeout(this._routing.timer);

@@ -1209,6 +1209,8 @@ class BrokerClient extends Component {
   // request from a Transcriber that no longer runs the channel's stream gets no
   // reply. `exclude`: backends that failed to start for this stream, never
   // given back to it and skipped for every stream during BACKEND_SKIP_MS.
+  // `translations`: the channel's, with the translator chosen for each
+  // external entry (see _assignTranslators).
   async assignRouting(transcriberId, sessionId, channelId, token, exclude) {
     await this.resynchronizing;
     const decision = this.routingDecisions.catch(() => {}).then(() => this._assignRouting(transcriberId, sessionId, channelId, token, exclude));
@@ -1220,12 +1222,18 @@ class BrokerClient extends Component {
     const owned = { id: channelId, sessionId, streamStatus: 'active', transcriberId };
     const channel = await Model.Channel.findOne({
       where: owned,
-      attributes: ['id', 'backend'],
+      attributes: ['id', 'backend', 'translations'],
       include: [{ model: Model.TranscriberProfile, attributes: ['config'], as: 'transcriberProfile' }]
     });
     if (!channel) return;
     const backends = channel.transcriberProfile?.config?.backends;
     const reply = { sessionId, channelId, token };
+    const values = {};
+    const translations = await this._assignTranslators(channel, sessionId);
+    if (translations) {
+      reply.translations = translations;
+      if (JSON.stringify(translations) !== JSON.stringify(channel.translations)) values.translations = translations;
+    }
     if (!Array.isArray(backends) || backends.length === 0) {
       reply.direct = true;
     } else {
@@ -1245,13 +1253,59 @@ class BrokerClient extends Component {
         entry = candidates.length ? await this._firstFreeBackend(candidates) : undefined;
       }
       const name = entry ? entry.name : null;
-      if (!held && name !== channel.backend) {
-        const [updated] = await Model.Channel.update({ backend: name }, { where: owned });
-        if (updated !== 1) return;
-      }
+      if (!held && name !== channel.backend) values.backend = name;
       reply.backend = entry ? (({ capacity, ...rest }) => rest)(entry) : null;
     }
+    if (Object.keys(values).length) {
+      const [updated] = await Model.Channel.update(values, { where: owned });
+      if (updated !== 1) return;
+    }
     this.client.publish(`transcriber/in/${transcriberId}/routing`, reply, 1, false, true);
+  }
+
+  // Each external translation of the channel goes to the least loaded online
+  // instance of its service that covers its language: the pinned service of
+  // the profile, else the type of the instance stored, else any translator.
+  // The instance stored is kept unless another one is less loaded. Returns
+  // null when the channel has no external translation.
+  async _assignTranslators(channel, sessionId) {
+    const translations = channel.translations;
+    if (!Array.isArray(translations) || !translations.some(t => t && t.mode === 'external')) return null;
+    const pin = channel.transcriberProfile?.config?.externalTranslator;
+    const translators = await Model.Translator.findAll({ order: [['name', 'ASC']] });
+    const load = await this._translatorLoad(sessionId, channel.id);
+    return translations.map(entry => {
+      if (!entry || entry.mode !== 'external') return entry;
+      const current = translators.find(t => t.name === entry.translator);
+      const typeOf = t => t.type || t.name;
+      const group = pin ? translators.filter(t => t.name === pin || typeOf(t) === pin)
+        : current ? translators.filter(t => typeOf(t) === typeOf(current)) : translators;
+      const target = String(entry.target).toLowerCase();
+      const candidates = group.filter(t => t.online && (t.languages || []).some(l => String(l).toLowerCase() === target));
+      if (!candidates.length) return entry;
+      const byRatio = candidates.every(t => t.capacity);
+      const score = t => (load.get(t.name) || 0) / (byRatio ? t.capacity : 1);
+      const best = candidates.reduce((a, b) => score(b) < score(a) ? b : a);
+      const kept = candidates.find(t => t.name === entry.translator);
+      const chosen = kept && score(kept) <= score(best) ? kept : best;
+      load.set(chosen.name, (load.get(chosen.name) || 0) + 1);
+      return chosen.name === entry.translator ? entry : { ...entry, translator: chosen.name };
+    });
+  }
+
+  // Number of external translations stamped with each instance on the active
+  // channels, the requesting one excepted.
+  async _translatorLoad(sessionId, channelId) {
+    const rows = await Model.sequelize.query(
+      `SELECT t->>'translator' AS name, COUNT(*) AS load
+         FROM channels c,
+              jsonb_array_elements(CASE WHEN jsonb_typeof(c.translations) = 'array' THEN c.translations ELSE '[]'::jsonb END) t
+        WHERE c."streamStatus" = 'active' AND NOT (c.id = :channelId AND c."sessionId" = :sessionId)
+          AND t->>'mode' = 'external'
+        GROUP BY 1`,
+      { replacements: { sessionId, channelId }, type: Model.Sequelize.QueryTypes.SELECT }
+    );
+    return new Map(rows.map(r => [r.name, Number(r.load)]));
   }
 
   async _firstFreeBackend(backends) {

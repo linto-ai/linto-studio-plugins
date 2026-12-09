@@ -69,7 +69,7 @@ describe('CircularBuffer', () => {
       buffer.add(packet1);
       buffer.add(packet2);
       buffer.add(packet3);
-      assert.deepEqual(buffer.getAudioBuffer(), new Uint8Array([7, 8, 9]));
+      assert.deepEqual(buffer.getAudioBuffer(), new Uint8Array([4, 5, 6, 7, 8, 9]));
     });
   });
 

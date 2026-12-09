@@ -183,6 +183,134 @@ describe('ASR routed to a backend of its profile', () => {
         assert.strictEqual(provider.stopCount, 0);
     });
 
+    describe('when the engine of a backend fails to start', () => {
+        let Fake, realStart, failedEngine;
+        before(() => {
+            Fake = require('../ASR/fake/index.js');
+            realStart = Fake.prototype.start;
+        });
+        afterEach(() => {
+            Fake.prototype.start = realStart;
+            delete process.env.ASR_PROVIDER_START_TIMEOUT_MS;
+        });
+
+        // The first engine started fails as `how` does, the next ones start.
+        function failOnce(how) {
+            let failed = false;
+            Fake.prototype.start = function () {
+                if (failed) return realStart.call(this);
+                failed = true;
+                failedEngine = this;
+                this.startCount += 1;
+                return how(this);
+            };
+        }
+
+        async function failingAsr(how) {
+            failOnce(how);
+            const { asr } = await waitingAsr();
+            const excludes = [], errors = [], finals = [];
+            asr.on('routing-request', (exclude) => excludes.push([...exclude]));
+            asr.on('error', (e) => errors.push(e));
+            asr.on('final', (f) => finals.push(f));
+            asr.setBackend({ backend: { name: 'b1', endpoint: 'fake://b1' } });
+            timers.splice(0);
+            await asr._transitionLock;
+            return { asr, provider: failedEngine, excludes, errors, finals };
+        }
+
+        const failures = [
+            ['start() throws', () => { throw new Error('ECONNREFUSED'); }],
+            ['start() rejects', () => Promise.reject(new Error('ECONNREFUSED'))],
+            ['the engine reports an error before ready', (p) => { p.emit('error', 'connection refused'); }],
+        ];
+        for (const [what, how] of failures) {
+            it(`asks again without that backend when ${what}`, async () => {
+                const { asr, provider, excludes, errors, finals } = await failingAsr(how);
+                assert.deepStrictEqual(excludes, [['b1']]);
+                assert.deepStrictEqual(errors, [], 'the stream is not in error');
+                assert.deepStrictEqual(finals, [], 'no error caption');
+                assert.strictEqual(asr.state, ASR.states.CLOSED);
+                assert.strictEqual(asr.provider, null);
+                assert.strictEqual(asr.backend, null);
+                assert.strictEqual(provider.stopCount, 1, 'the failed engine is stopped');
+                assert.strictEqual(asr.waitingForBackend, true);
+                asr.transcribe(Buffer.from([7]));
+                asr.setBackend({ backend: { name: 'b2', endpoint: 'fake://b2' } });
+                await asr._transitionLock;
+                assert.deepStrictEqual(started, ['fake://b1', 'fake://b2']);
+                assert.strictEqual(asr.backend, 'b2');
+                assert.strictEqual(asr.state, ASR.states.READY);
+                asr.transcribe(Buffer.from([8]));
+                assert.deepStrictEqual([...asr.provider.lastTranscribedBuffer], [7, 8], 'the audio waited in the buffer');
+            });
+        }
+
+        it('skips a backend that is not ready within the start timeout', async () => {
+            process.env.ASR_PROVIDER_START_TIMEOUT_MS = '20';
+            const { asr, excludes, errors } = await failingAsr(() => {});
+            assert.deepStrictEqual(excludes, [['b1']]);
+            assert.deepStrictEqual(errors, []);
+            assert.strictEqual(asr.waitingForBackend, true);
+            asr.stopWaiting();
+        });
+
+        it('keeps every failed backend excluded, and keeps the retry going while it waits', async () => {
+            const { asr, excludes } = await failingAsr(() => { throw new Error('down'); });
+            fire();
+            asr.setBackend({ backend: null });
+            fire();
+            assert.deepStrictEqual(excludes, [['b1'], ['b1'], ['b1']]);
+            asr.stopWaiting();
+        });
+
+        it('never falls back to the root endpoint while it waits again', async () => {
+            const { asr, excludes } = await failingAsr(() => { throw new Error('down'); });
+            for (let i = 0; i < 5; i++) fire();
+            await settle();
+            assert.strictEqual(excludes.length, 6);
+            assert.deepStrictEqual(started, ['fake://b1']);
+            assert.strictEqual(asr.provider, null);
+            assert.strictEqual(asr.waitingForBackend, true);
+            asr.stopWaiting();
+        });
+
+        it('stops asking when the stream stops while it waits again', async () => {
+            const { asr, excludes } = await failingAsr(() => { throw new Error('down'); });
+            const pending = timers.length;
+            await asr.flushFinals();
+            assert.strictEqual(asr.waitingForBackend, false);
+            asr.setBackend({ backend: { name: 'b2', endpoint: 'fake://b2' } });
+            await settle();
+            assert.strictEqual(asr.provider, null, 'a late reply starts nothing');
+            assert.strictEqual(timers.length, pending);
+            assert.deepStrictEqual(excludes, [['b1']]);
+            assert.strictEqual(await asr.dispose(), true);
+        });
+
+        it('does not wait again when the stream stopped during the failing start', async () => {
+            failOnce(() => Promise.reject(new Error('down')));
+            const { asr, requests } = await waitingAsr();
+            asr.setBackend({ backend: { name: 'b1', endpoint: 'fake://b1' } });
+            await asr.flushFinals();
+            assert.strictEqual(asr.waitingForBackend, false);
+            assert.strictEqual(requests.length, 1);
+            assert.strictEqual(asr.state, ASR.states.CLOSED);
+        });
+
+        it('still fails the stream when the engine fails on the root endpoint', async () => {
+            failOnce(() => { throw new Error('down'); });
+            const { asr, requests } = await waitingAsr();
+            const errors = [];
+            asr.on('error', (e) => errors.push(e.message));
+            asr.setBackend({ direct: true });
+            await asr._transitionLock;
+            assert.deepStrictEqual(errors, ['down']);
+            assert.strictEqual(asr.state, ASR.states.ERROR);
+            assert.strictEqual(requests.length, 1, 'no new request');
+        });
+    });
+
     it('does not route a recorder, a channel without live transcripts or a profile without backends', async () => {
         const plain = routedChannel();
         plain.transcriberProfile = { config: { type: 'fake', endpoint: 'fake://root', backends: [] } };

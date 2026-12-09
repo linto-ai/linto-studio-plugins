@@ -79,6 +79,8 @@ class ASR extends eventEmitter {
     // an earlier stream of the channel is ignored (see StreamingServer.setRouting).
     this.routingToken = crypto.randomUUID();
     this.schedulerAnswered = false;
+    // Backends whose engine failed to start for this stream, never asked again.
+    this.excludedBackends = [];
     this.segmentId = options.initialSegmentId || 1;
     // Last segment id this ASR may still use once its stream is being stopped
     // (see reserveSegmentIds), null while it streams.
@@ -284,11 +286,49 @@ class ASR extends eventEmitter {
       const backend = loadAsr(channel.transcriberProfile.config.type);
       this.provider = new backend(this.session, providerChannel);
     }
-    this.handleASREvents();
+    // On a backend, the handlers are attached once it is ready: an engine that
+    // fails to start publishes no error caption, the stream asks for another.
+    const ready = this.backend && !this.paused ? this._readyOrFailed(this.provider) : null;
+    if (!ready) this.handleASREvents();
     // A backend granted during a pause starts at resume.
     if (this.paused) return;
     this.state = ASR.states.CONNECTING;
     await this._bounded(this.provider.start(), this._startTimeoutMs(), 'ASR init: provider.start()');
+    if (!ready) return;
+    if (!await ready) throw new Error(`backend ${this.backend} not ready within ${this._startTimeoutMs()} ms or in error`);
+    this.handleASREvents();
+    this.state = ASR.states.READY;
+  }
+
+  // Resolves true on the provider's first 'ready', false on an 'error' first or
+  // when the start timeout is spent.
+  _readyOrFailed(provider) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, this._startTimeoutMs(), false);
+      const settle = (ok) => { clearTimeout(timer); resolve(ok); };
+      provider.once('ready', () => settle(true));
+      provider.once('error', () => settle(false));
+    });
+  }
+
+  // The engine of the backend granted did not start: it is torn down and the
+  // stream waits for another backend, this one excluded.
+  async _skipBackend(error) {
+    const provider = this.provider;
+    this.logger.warn(`Backend ${this.backend} failed to start, asking for another one: ${this._redactSecrets(error)}`);
+    this.excludedBackends.push(this.backend);
+    this.backend = null;
+    this.provider = null;
+    this.state = ASR.states.CLOSED;
+    if (provider) {
+      provider.removeAllListeners();
+      try {
+        await this._bounded(provider.stop(), this._stopTimeoutMs(), 'ASR: provider.stop() of a backend that failed');
+      } catch (e) {
+        this.logger.warn(`provider.stop() of a backend that failed: ${e.message}`);
+      }
+    }
+    this.waitForBackend();
   }
 
   // A channel whose profile lists backends waits for the Scheduler to pick one
@@ -313,7 +353,7 @@ class ASR extends eventEmitter {
         return;
       }
       this._routing.unanswered += 1;
-      this.emit('routing-request');
+      this.emit('routing-request', this.excludedBackends);
       this._routing.timer = setTimeout(() => ask(5000), delayMs);
     };
     ask(1000);
@@ -335,7 +375,9 @@ class ASR extends eventEmitter {
     if (!this._routing) return;
     this.schedulerAnswered = true;
     if (!reply.direct && !reply.backend) return;
-    this.stopWaiting();
+    clearTimeout(this._routing.timer);
+    // undefined, not null (a stopped stream): the stream may wait again (see _skipBackend).
+    this._routing = undefined;
     let channel = this._providerChannel();
     if (reply.direct) {
       this.logger.info('Starting on the root endpoint of the transcriber profile');
@@ -345,7 +387,8 @@ class ASR extends eventEmitter {
       const profile = channel.transcriberProfile;
       channel = { ...channel, transcriberProfile: { ...profile, config: mergeBackendConfig(profile.config, reply.backend) } };
     }
-    return this._chainTransition(() => this._startProvider(channel).catch((error) => this._startFailed(error)));
+    return this._chainTransition(() => this._startProvider(channel)
+      .catch((error) => this.backend ? this._skipBackend(error) : this._startFailed(error)));
   }
 
   // Whether the speaker label comes from the meeting rather than from the ASR

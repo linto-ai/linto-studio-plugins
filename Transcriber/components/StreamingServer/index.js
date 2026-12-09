@@ -214,7 +214,7 @@ class StreamingServer extends Component {
             `${session.id}_${channel.id}`, session.id, channel.id);
           this.latestStreams.set(`${session.id}_${channel.id}`, asr);
           if (stream !== undefined) this.streamHandles.set(stream, asr);
-          asr.on('routing-request', () => this.emit('routing-request', session, channel, asr.routingToken));
+          asr.on('routing-request', (exclude) => this.emit('routing-request', session, channel, asr.routingToken, exclude));
           this.emit('session-start', session, channel);
           asr.waitForBackend();
           logger.info(`Session ${session.id}, channel ${channel.id} started`);

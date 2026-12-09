@@ -8,8 +8,8 @@ module.exports = function () {
     this.app.components['BrokerClient'].activateSession(session, channel);
   })
 
-  this.on('routing-request', (session, channel, token) => {
-    this.app.components['BrokerClient'].requestRouting(session, channel, token);
+  this.on('routing-request', (session, channel, token, exclude) => {
+    this.app.components['BrokerClient'].requestRouting(session, channel, token, exclude);
   })
 
   this.on('session-stop', (session, channelId) => {

@@ -129,8 +129,11 @@ class BrokerClient extends Component {
     this.client.publish(`session`, payload, 1, false, true);
   }
 
-  requestRouting(session, channel, token) {
-    this.client.publish(`routing`, { transcriberId: this.uniqueId, sessionId: session.id, channelId: channel.id, token }, 1, false, true);
+  // `exclude`: backends whose engine failed to start for this stream.
+  requestRouting(session, channel, token, exclude) {
+    const payload = { transcriberId: this.uniqueId, sessionId: session.id, channelId: channel.id, token };
+    if (exclude && exclude.length) payload.exclude = exclude;
+    this.client.publish(`routing`, payload, 1, false, true);
   }
 
   deactivate(session, channelId) {

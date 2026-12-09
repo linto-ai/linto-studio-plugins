@@ -7,7 +7,7 @@ const logger = require('../logger')
 const ffmpeg = require('fluent-ffmpeg');
 const ASR_ERROR = require('./error.js');
 const FakeTranscriber = require('./fake/index.js');
-const { Security } = require("live-srt-lib");
+const { Security, mergeBackendConfig } = require("live-srt-lib");
 const REDACTED = '[REDACTED]';
 
 // Kept-audio saves in progress, per `${sessionId}-${channelId}` (see saveAudio).
@@ -72,6 +72,13 @@ class ASR extends eventEmitter {
     // Both default to the legacy values, so a legacy ASR is bit-exact.
     this.record = options.record !== false;
     this.recordOnly = options.recordOnly === true;
+    this.routed = !this.recordOnly && ASR.routes(channel);
+    // Name of the backend the provider runs on (see setBackend).
+    this.backend = null;
+    // Sent with each routing request and echoed in the reply: a reply made to
+    // an earlier stream of the channel is ignored (see StreamingServer.setRouting).
+    this.routingToken = crypto.randomUUID();
+    this.schedulerAnswered = false;
     this.segmentId = options.initialSegmentId || 1;
     // Last segment id this ASR may still use once its stream is being stopped
     // (see reserveSegmentIds), null while it streams.
@@ -243,28 +250,102 @@ class ASR extends eventEmitter {
         this.audioBuffer = new CircularBuffer();
       }
 
-      // FakeTranscriber when this ASR only archives audio (K2 recorder), when
-      // live transcripts are off, or when no profile is set (audio-only).
-      const hasProfile = !!(channel.transcriberProfile && channel.transcriberProfile.config);
-      if (this.recordOnly || !this.channel.enableLiveTranscripts || !hasProfile) {
-        this.provider = new FakeTranscriber(this.session, channel);
-        this.logger.info(this.recordOnly
-          ? "ASR started with FakeTranscriber (mixed-recording only, no transcription)"
-          : "ASR started with FakeTranscriber");
+      if (this.routed) {
+        this.logger.info('Waiting for a backend of the transcriber profile');
+        return;
       }
-      else {
-        this.logger.info(`Starting ${channel.transcriberProfile.config.type} ASR`);
-        const backend = loadAsr(channel.transcriberProfile.config.type);
-        this.provider = new backend(this.session, this._providerChannel());
-      }
-      this.state = ASR.states.CONNECTING;
-      this.handleASREvents();
-      await this._bounded(this.provider.start(), this._startTimeoutMs(), 'ASR init: provider.start()');
+      await this._startProvider(this._providerChannel());
     } catch (error) {
-      this.logger.error(this._redactSecrets(error));
-      this.state = ASR.states.ERROR;
-      this.emit('error', error);
+      this._startFailed(error);
     }
+  }
+
+  _startFailed(error) {
+    this.logger.error(this._redactSecrets(error));
+    this.state = ASR.states.ERROR;
+    this.emit('error', error);
+  }
+
+  // `providerChannel`: the channel handed to the provider, whose profile config
+  // may be the one of a backend (see setBackend).
+  async _startProvider(providerChannel) {
+    const channel = this.channel;
+    // FakeTranscriber when this ASR only archives audio (K2 recorder), when
+    // live transcripts are off, or when no profile is set (audio-only).
+    const hasProfile = !!(channel.transcriberProfile && channel.transcriberProfile.config);
+    if (this.recordOnly || !this.channel.enableLiveTranscripts || !hasProfile) {
+      this.provider = new FakeTranscriber(this.session, channel);
+      this.logger.info(this.recordOnly
+        ? "ASR started with FakeTranscriber (mixed-recording only, no transcription)"
+        : "ASR started with FakeTranscriber");
+    }
+    else {
+      this.logger.info(`Starting ${channel.transcriberProfile.config.type} ASR`);
+      const backend = loadAsr(channel.transcriberProfile.config.type);
+      this.provider = new backend(this.session, providerChannel);
+    }
+    this.handleASREvents();
+    // A backend granted during a pause starts at resume.
+    if (this.paused) return;
+    this.state = ASR.states.CONNECTING;
+    await this._bounded(this.provider.start(), this._startTimeoutMs(), 'ASR init: provider.start()');
+  }
+
+  // A channel whose profile lists backends waits for the Scheduler to pick one
+  // before its provider is created. Not for an ASR that only records.
+  static routes(channel) {
+    const config = channel.transcriberProfile && channel.transcriberProfile.config;
+    return !!(channel.enableLiveTranscripts && config && Array.isArray(config.backends) && config.backends.length > 0);
+  }
+
+  // Asks for a backend ('routing-request') now, after 1 s, then every 5 s,
+  // while the audio waits in the buffer. After three requests with no reply,
+  // before any reply, the Scheduler is not answering: the provider starts on
+  // the root config, as for a profile without backends. Once the Scheduler
+  // has answered, even null, the stream waits for good.
+  waitForBackend() {
+    if (!this.routed || this._routing !== undefined) return;
+    this._routing = { unanswered: 0, timer: null };
+    const ask = (delayMs) => {
+      if (this._routing.unanswered >= 3 && !this.schedulerAnswered) {
+        this.logger.warn('No reply to the backend requests: starting on the root endpoint of the transcriber profile');
+        this.setBackend({ direct: true });
+        return;
+      }
+      this._routing.unanswered += 1;
+      this.emit('routing-request');
+      this._routing.timer = setTimeout(() => ask(5000), delayMs);
+    };
+    ask(1000);
+  }
+
+  get waitingForBackend() {
+    return !!this._routing;
+  }
+
+  stopWaiting() {
+    if (this._routing) clearTimeout(this._routing.timer);
+    this._routing = null;
+  }
+
+  // The Scheduler's reply: `backend` (an entry of the profile, or null: no
+  // place yet) or `direct` (start on the root config). Only the first answer
+  // that is not null counts.
+  setBackend(reply) {
+    if (!this._routing) return;
+    this.schedulerAnswered = true;
+    if (!reply.direct && !reply.backend) return;
+    this.stopWaiting();
+    let channel = this._providerChannel();
+    if (reply.direct) {
+      this.logger.info('Starting on the root endpoint of the transcriber profile');
+    } else {
+      this.backend = reply.backend.name;
+      this.logger.info(`Starting on backend ${this.backend}`);
+      const profile = channel.transcriberProfile;
+      channel = { ...channel, transcriberProfile: { ...profile, config: mergeBackendConfig(profile.config, reply.backend) } };
+    }
+    return this._chainTransition(() => this._startProvider(channel).catch((error) => this._startFailed(error)));
   }
 
   // Whether the speaker label comes from the meeting rather than from the ASR
@@ -695,6 +776,7 @@ class ASR extends eventEmitter {
   }
 
   async flushFinals() {
+    this.stopWaiting();
     return this._chainTransition(async () => {
       if (this._flushed || !this.provider || this.paused) return;
       this._flushed = true;
@@ -732,11 +814,17 @@ class ASR extends eventEmitter {
     if (id !== undefined && id !== null) this.participantId = id;
   }
 
+  // A backend granted during a pause and never resumed: its engine never started.
+  _providerNeverStarted() {
+    return this.routed && !!this.provider && !this.provider.startedAt;
+  }
+
   streamStopped() {
       if (!this.provider) {
         this.logger.warn('streamStopped called but provider is null');
         return;
       }
+      if (this._providerNeverStarted()) return;
       const final = {
         "astart": this.provider.startedAt,
         "aend": new Date().toISOString(),
@@ -1007,6 +1095,7 @@ class ASR extends eventEmitter {
   }
 
   async dispose() {
+    this.stopWaiting();
     try {
       await this._transitionLock;
       if (this._reservedAudioSave) {
@@ -1023,7 +1112,7 @@ class ASR extends eventEmitter {
         this.provider.removeAllListeners();
         // flushFinals() already stopped the provider (with listeners attached,
         // so its in-flight finals were published); skip the redundant stop.
-        if (!this._flushed) {
+        if (!this._flushed && !this._providerNeverStarted()) {
           await this._bounded(this.provider.stop(), this._stopTimeoutMs(), 'ASR dispose: provider.stop()');
         }
       }

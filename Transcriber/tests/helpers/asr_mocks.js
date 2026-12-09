@@ -72,7 +72,10 @@ function setupMocks(options = {}) {
     const origLiveSrtLib = require.cache[liveSrtLibPath];
     const origLogger = require.cache[loggerPath];
 
-    const liveSrtExports = { Security: MockSecurity, logger: mockLogger, Model: {} };
+    const liveSrtExports = {
+        Security: MockSecurity, logger: mockLogger, Model: {},
+        mergeBackendConfig: require('../../../lib/backends.js').mergeBackendConfig,
+    };
     if (circularBuffer) {
         liveSrtExports.CircularBuffer = require('../../../lib/circularbuffer.js');
     }

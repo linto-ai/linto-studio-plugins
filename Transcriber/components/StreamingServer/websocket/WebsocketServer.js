@@ -5,6 +5,7 @@ const WebSocket = require('ws');
 const logger = require('../../../logger')
 const { parseStreamId, findSessionByPrivateId } = require('../streamId');
 const SpeakerTracker = require('../SpeakerTracker');
+const ASR = require('../../../ASR');
 
 const {
     STREAMING_HOST,
@@ -314,7 +315,12 @@ class MultiplexedWebsocketServer extends EventEmitter {
         const pcmIngest = initMessage.encoding === 'pcm';
         const needsRecording = !!fd.channel.keepAudio;   // exactly ASR.init()'s own gate
         const botCanMix = initMessage.mixedRecording === true;
-        fd.perStream = perStreamReq && perStreamEnabled && pcmIngest && (!needsRecording || botCanMix);
+        // A profile with backends counts one place per channel: one engine, the mixed stream.
+        const routed = ASR.routes(fd.channel);
+        fd.perStream = perStreamReq && perStreamEnabled && pcmIngest && (!needsRecording || botCanMix) && !routed;
+        if (perStreamReq && perStreamEnabled && routed) {
+            logger.warn(`Per-stream diarization DEMOTED to the legacy mixed path for session ${fd.session.id}, channel ${fd.channel.id}: the transcriber profile routes to backends, one engine per channel.`);
+        }
         fd.mixedRecording = fd.perStream && needsRecording;
         if (perStreamReq && perStreamEnabled && !pcmIngest) {
             logger.warn(`Per-stream diarization DEMOTED to the legacy mixed path for session ${fd.session.id}, channel ${fd.channel.id}: per-stream framing requires encoding='pcm' (got '${initMessage.encoding}'), the transcoding worker path cannot carry tagged frames.`);

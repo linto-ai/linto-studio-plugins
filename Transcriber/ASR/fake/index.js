@@ -14,10 +14,15 @@
  *       depending on a real backend.
  */
 const EventEmitter = require('eventemitter3');
+const logger = require('../../logger');
 
 class FakeTranscriber extends EventEmitter {
     constructor(session, channel) {
         super();
+        const config = channel && channel.transcriberProfile && channel.transcriberProfile.config;
+        if (config && config.type === 'fake') {
+            logger.info(`Fake ASR for session ${session.id}, channel ${channel.id}, endpoint ${config.endpoint}`);
+        }
         this.startedAt = null;
 
         // Public counters exposed for test inspection

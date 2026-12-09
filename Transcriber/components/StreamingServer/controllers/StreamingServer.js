@@ -8,8 +8,22 @@ module.exports = function () {
     this.app.components['BrokerClient'].activateSession(session, channel);
   })
 
+  this.on('routing-request', (session, channel, token) => {
+    this.app.components['BrokerClient'].requestRouting(session, channel, token);
+  })
+
   this.on('session-stop', (session, channelId) => {
     this.app.components['BrokerClient'].deactivate(session, channelId);
+  })
+
+  this.app.components['BrokerClient'].on('routing', (reply) => {
+    this.setRouting(reply);
+  })
+
+  this.app.components['BrokerClient'].on('reannounce', () => {
+    for (const asr of this.routedStreams()) {
+      this.app.components['BrokerClient'].activateSession(asr.session, asr.channel, asr.backend);
+    }
   })
 
   this.app.components['BrokerClient'].on('session-paused', (session) => {

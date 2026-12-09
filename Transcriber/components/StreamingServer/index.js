@@ -203,16 +203,20 @@ class StreamingServer extends Component {
             ? server.getSpeakerTracker(session.id, channel.id)
             : null;
           const diarizationMode = speakerTracker ? 'native' : 'asr';
-          if (this.ASRs.has(`${session.id}_${channel.id}`)) {
+          const replaced = this.ASRs.get(`${session.id}_${channel.id}`);
+          if (replaced) {
             // Another server's stream of the channel (e.g. SRT then WS): its ASR
             // runs until its own stop, but its audio is dropped from now on.
+            if (replaced instanceof ASR) replaced.stopWaiting();
             logger.warn(`Session ${session.id}, channel ${channel.id}: a new stream replaces the one already feeding the channel (another server's): the older stream's audio is dropped until it stops`);
           }
           const asr = this._wireAsr(session, channel, { initialSegmentId, speakerTracker, diarizationMode },
             `${session.id}_${channel.id}`, session.id, channel.id);
           this.latestStreams.set(`${session.id}_${channel.id}`, asr);
           if (stream !== undefined) this.streamHandles.set(stream, asr);
+          asr.on('routing-request', () => this.emit('routing-request', session, channel, asr.routingToken));
           this.emit('session-start', session, channel);
+          asr.waitForBackend();
           logger.info(`Session ${session.id}, channel ${channel.id} started`);
         } catch (error) {
           logger.error(`Error starting session ${session.id}, channel ${channel.id}: ${error}`);
@@ -1188,6 +1192,19 @@ class StreamingServer extends Component {
     this.lastSegmentIds.delete(key);
     const mqttSegmentId = channel.lastSegmentId;
     return Math.max(memorySegmentId || 1, mqttSegmentId ? mqttSegmentId + 1 : 1);
+  }
+
+  // The Scheduler's routing reply, for the channel's current stream.
+  setRouting(reply) {
+    const asr = this.ASRs.get(`${reply.sessionId}_${reply.channelId}`);
+    if (asr && reply.token === asr.routingToken) asr.setBackend(reply);
+  }
+
+  // Streams that hold or wait for a backend, announced again when the
+  // Scheduler or the broker comes back, so their places are counted.
+  routedStreams() {
+    return [...this.latestStreams.values()].filter(asr => asr instanceof ASR
+      && !this.stoppingAsrs.has(asr) && (asr.backend || asr.waitingForBackend));
   }
 
   async startServers() {

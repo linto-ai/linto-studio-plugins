@@ -36,6 +36,7 @@ function handleSchedulerMessage(scheduler) {
     // reconnection. Announce ourselves again.
     logger.info(`${this.uniqueId} scheduler back online.`);
     this.client.publishStatus();
+    this.emit('reannounce');
   }
 }
 
@@ -67,6 +68,11 @@ function handleTranscriberMessage(parts, message) {
   if (direction === 'in' && uniqueId === this.uniqueId) {
     const action = subparts.join('/');
     switch (action) {
+      case 'routing': {
+        const reply = parsePayload(message, `transcriber/in/${uniqueId}/routing`);
+        if (reply) this.emit('routing', reply);
+        break;
+      }
       // Meeting bots are no longer embedded here: they run in the dedicated
       // BotService and reach this Transcriber as a normal WS audio stream.
       default:

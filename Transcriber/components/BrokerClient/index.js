@@ -121,9 +121,16 @@ class BrokerClient extends Component {
     this.state = BrokerClient.states.READY;
   }
 
-  activateSession(session, channel) {
+  // `backend`: set when a running stream announces itself again on its backend.
+  activateSession(session, channel, backend) {
     // called by controllers/StreamingServer/controllers/StreamingServer.js uppon receiving session-start message
-    this.client.publish(`session`, { transcriberId: this.uniqueId, sessionId: session.id, status: 'active', channelId: channel.id }, 1, false, true);
+    const payload = { transcriberId: this.uniqueId, sessionId: session.id, status: 'active', channelId: channel.id };
+    if (backend) payload.backend = backend;
+    this.client.publish(`session`, payload, 1, false, true);
+  }
+
+  requestRouting(session, channel, token) {
+    this.client.publish(`routing`, { transcriberId: this.uniqueId, sessionId: session.id, channelId: channel.id, token }, 1, false, true);
   }
 
   deactivate(session, channelId) {
@@ -141,6 +148,7 @@ class BrokerClient extends Component {
         // Reconnection: servers are already running, go directly to READY
         this.state = BrokerClient.states.READY;
         this.client.publishStatus();
+        this.emit('reannounce');
         logger.info(`${this.uniqueId} Reconnected to broker - READY (servers already running)`)
       } else {
         // First connection: wait for scheduler to start servers.

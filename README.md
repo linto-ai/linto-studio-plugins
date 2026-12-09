@@ -363,10 +363,11 @@ Each service also has its own suite, driven from the Makefile:
 ```bash
 make test-unit                    # every service, sequentially
 make test-unit-transcriber        # Mocha — also -sessionapi, -scheduler, -botservice
-make test-unit-visiobotservice    # pytest via uv (the one Python service in the set)
+make test-unit-visiobotservice    # pytest via uv
+make test-unit-translator         # pytest via uv (TranslatorPython)
 ```
 
-`make test-unit-visiobotservice` prints a SKIP instead of failing when [`uv`](https://docs.astral.sh/uv/) is not installed, so `make test-unit` / `make test-all` still run everywhere. `make test-all` runs the harness self-tests, all of the above, then the containerized integration scenarios.
+`make test-unit-visiobotservice` and `make test-unit-translator` print a SKIP instead of failing when [`uv`](https://docs.astral.sh/uv/) is not installed, so `make test-unit` / `make test-all` still run everywhere. `make test-all` runs the harness self-tests, all of the above, then the containerized integration scenarios.
 
 ### Integration tests
 
@@ -549,17 +550,26 @@ All translation target codes use **short format** (`en`, `fr`, `de`, `zh-Hans`).
 
 Translators register via retained messages on `translator/out/{name}/status` with MQTT Last Will and Testament (LWT) for automatic deregistration on disconnect.
 
+Several translator processes can run side by side, one engine endpoint each, under distinct names. Instances that share a `type` are interchangeable: they form one translation service.
+
 **Online (retained, published on connect):**
 ```json
-{ "name": "gemma", "languages": ["en", "fr", "de", "es", ...], "online": true }
+{ "name": "gemma-l40s", "type": "gemma", "languages": ["en", "fr", "de", "es", ...], "capacity": 16, "online": true }
 ```
+
+| Field | Description |
+|-------|-------------|
+| `name` | Instance name (`TRANSLATOR_NAME`), the value stamped in `externalTranslations[].translator` |
+| `type` | Service the instance belongs to (`TRANSLATOR_TYPE`). The Scheduler stores the name when it is absent (older translators) |
+| `languages` | Target language codes (`TRANSLATOR_LANGUAGES`) |
+| `capacity` | Optional. (channel, target language) pairs the instance is sized for (`TRANSLATOR_CAPACITY`) |
 
 **Offline (LWT, published by broker on disconnect):**
 ```json
 { "name": "gemma", "languages": [], "online": false }
 ```
 
-The Scheduler subscribes to `translator/out/+/status` and maintains the `translators` DB table accordingly.
+The Scheduler subscribes to `translator/out/+/status` and maintains the `translators` DB table accordingly. A malformed status is logged and ignored. An offline status only clears `online`: the instance keeps its type and languages, so a session created while it is down can still be assigned to it.
 
 ### Translator Contract
 
@@ -604,7 +614,9 @@ This is the same packet format used by discrete translations (Microsoft). Both c
 | Column | Type | Description |
 |--------|------|-------------|
 | `name` | STRING, PK | Translator identifier |
+| `type` | STRING, nullable | Translation service of the instance (the name when it announces none) |
 | `languages` | JSONB | Supported target language codes (short format) |
+| `capacity` | INTEGER, nullable | Declared capacity, when announced |
 | `online` | BOOLEAN | Current online status |
 
 **`channels` table** (translation-related columns):
@@ -629,7 +641,21 @@ The Session-API dynamically injects online translators into profile responses at
 }
 ```
 
-`discrete` comes from the profile's stored config; `external` comes from the `translators` table (online only). Both may overlap for the same language -- the frontend lets the user choose.
+`discrete` comes from the profile's stored config; `external` comes from the `translators` table (online only), one entry per translator type with the union of its instances' languages. Both may overlap for the same language -- the frontend lets the user choose.
+
+### Pinning the Translation Service of a Profile
+
+A transcriber profile can set `config.externalTranslator` to the type or the name of a translator. A type selects every instance of that service, a name selects one instance. The pin matches every instance whose type or name equals the value: an instance whose name is also the type of other instances (a historical `gemma` joined by `gemma-b` of type `gemma`) cannot be targeted alone, so give an instance a name distinct from its type to target it.
+
+```json
+{ "config": { "type": "voxstral", "name": "LinTO Live", "externalTranslator": "gemma", ... } }
+```
+
+- At session creation, the external translations of the profile's channels only go to the pinned instances: the first online one, by name, that supports the target language.
+- If none of them is online, a known offline instance that supports the language is stored with a warning, and translation starts when it comes back. If none supports the language, the entry stays `discrete` and a warning is logged. A pinned profile never falls back to another translation service.
+- `availableTranslations.external` only lists the pinned service.
+- Without `externalTranslator` (or with `null`), any online translator is used, as before.
+- The value is validated on `POST` and `PUT /transcriber_profiles`. Send `null` to remove the pin: `PUT` merges `config`.
 
 ### Translator Module
 
@@ -640,6 +666,9 @@ Key environment variables (full reference and measured costs in [TranslatorPytho
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `TRANSLATOR_NAME` | Yes | Name registered in `translators` table |
+| `TRANSLATOR_TYPE` | No | Translation service of the instance (default: `TRANSLATOR_NAME`) |
+| `TRANSLATOR_LANGUAGES` | No | Comma-separated target codes (default: the 24 official EU languages) |
+| `TRANSLATOR_CAPACITY` | No | Positive integer, (channel, target language) pairs the instance is sized for (default: not announced) |
 | `TRANSLATION_PROVIDER` | No | Provider backend: `echo` (default) or `translategemma` |
 | `TRANSLATEGEMMA_ENDPOINT` | For translategemma | vLLM OpenAI-compatible endpoint |
 | `TRANSLATE_PARTIALS` | No | `false` = eco mode, only finals are translated (default: `true`) |

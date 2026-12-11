@@ -98,9 +98,16 @@ class OpenAIStreamingTranscriber extends EventEmitter {
         this.accumulatedText = '';
         this.lastDeltaTime = 0;
         this.segmentationTimer = null;
-        this.startTime = null;
-        this.lastEndTime = 0;
         this.startedAt = null;
+        // Caption timeline, in ms of audio received by transcribe() since
+        // start(): `astart + start` is a real instant and positions match
+        // the session recording, silences included. Only start() resets it;
+        // internal re-sessions (watchdogs, server-side end, socket error)
+        // keep it. The engine sends no timestamps, so text is placed at the
+        // audio received when its delta arrives (model latency included).
+        this._audioClockMs = 0;
+        this._segmentStartMs = null;
+        this._lastDeltaMs = 0;
         this._sessionReady = false;
         this._draining = false;
         this._drainStartTime = 0;
@@ -270,7 +277,7 @@ class OpenAIStreamingTranscriber extends EventEmitter {
     _forceResession() {
         this.stop();
         this.logger.info(`Reconnecting in ${RECONNECT_DELAY_MS}ms...`);
-        const t = setTimeout(() => this.start(), RECONNECT_DELAY_MS);
+        const t = setTimeout(() => this._connect(), RECONNECT_DELAY_MS);
         this._setupTimers.push(t);
     }
 
@@ -284,14 +291,14 @@ class OpenAIStreamingTranscriber extends EventEmitter {
     }
 
     formatResult(text, lang) {
-        const now = Date.now();
-        const elapsedSec = this.startTime ? (now - this.startTime) / 1000 : 0;
+        const start = this._segmentStartMs ?? this._audioClockMs;
+        const end = Math.max(start, this._lastDeltaMs);
         return {
             astart: this.startedAt,
             text: text,
             translations: {},
-            start: this.lastEndTime,
-            end: this.lastEndTime + elapsedSec,
+            start: Math.round(start) / 1000,
+            end: Math.round(end) / 1000,
             lang: lang,
             locutor: null
         };
@@ -306,16 +313,28 @@ class OpenAIStreamingTranscriber extends EventEmitter {
         return trimmed.split(/\s+/).length;
     }
 
+    /**
+     * Start a new audio flow (init, resume): new `astart`, timeline at 0.
+     */
     start() {
         this.startedAt = new Date().toISOString();
+        this._audioClockMs = 0;
+        this._lastDeltaMs = 0;
+        this._connect();
+    }
+
+    /**
+     * Open a server session. Internal re-sessions call this directly so the
+     * flow keeps its `astart` and its timeline.
+     */
+    _connect() {
         const config = this._config;
 
         if (!this.channel.transcriberProfile) {
             return;
         }
 
-        this.startTime = null;
-        this.lastEndTime = 0;
+        this._segmentStartMs = null;
         this.accumulatedText = '';
         this.lastDeltaTime = 0;
         this._cachedLang = null;
@@ -412,7 +431,7 @@ class OpenAIStreamingTranscriber extends EventEmitter {
                 return;
             }
             this.logger.info(`Reconnecting in ${RECONNECT_DELAY_MS}ms...`);
-            const t = setTimeout(() => this.start(), RECONNECT_DELAY_MS);
+            const t = setTimeout(() => this._connect(), RECONNECT_DELAY_MS);
             this._setupTimers.push(t);
         });
 
@@ -495,8 +514,9 @@ class OpenAIStreamingTranscriber extends EventEmitter {
             this.lastDeltaTime = Date.now();
             this._vadWatchdog?.noteEvent(this.lastDeltaTime, deltaText.length);
 
-            if (!this.startTime) {
-                this.startTime = Date.now();
+            this._lastDeltaMs = this._audioClockMs;
+            if (this._segmentStartMs === null) {
+                this._segmentStartMs = this._audioClockMs;
             }
 
             // Priority 0: Check for internal sentence boundary in accumulated text.
@@ -517,20 +537,20 @@ class OpenAIStreamingTranscriber extends EventEmitter {
     handleFinal(text) {
         if (!text || text.trim().length === 0) return;
 
-        if (!this.startTime) {
-            this.startTime = Date.now();
+        this._lastDeltaMs = this._audioClockMs;
+        if (this._segmentStartMs === null) {
+            this._segmentStartMs = this._audioClockMs;
         }
 
         const lang = this.detectLanguage(text, true);
         const payload = this.formatResult(text, lang);
-        this.lastEndTime = payload.end;
         this.emit('transcribed', payload);
 
         this.logger.debug(`ASR final transcription: ${text}`);
 
         // Reset for next segment
         this.accumulatedText = '';
-        this.startTime = null;
+        this._segmentStartMs = null;
         this._lastLangCheckLen = 0;
     }
 
@@ -542,20 +562,15 @@ class OpenAIStreamingTranscriber extends EventEmitter {
         const trimmedText = this.accumulatedText.trim();
         if (!trimmedText) return;
 
-        if (!this.startTime) {
-            this.startTime = Date.now();
-        }
-
         const lang = this.detectLanguage(trimmedText, true);
         const payload = this.formatResult(trimmedText, lang);
-        this.lastEndTime = payload.end;
         this.emit('transcribed', payload);
 
         this.logger.debug(`ASR final transcription (${reason}) [lang: ${lang || 'null'}]: ${trimmedText}`);
 
         // Reset for next segment
         this.accumulatedText = '';
-        this.startTime = null;
+        this._segmentStartMs = null;
         this._lastLangCheckLen = 0;
         this._draining = false;
     }
@@ -611,16 +626,15 @@ class OpenAIStreamingTranscriber extends EventEmitter {
                 const emitText = trimmedText.substring(0, breakIdx + 1).trim();
                 const remaining = trimmedText.substring(breakIdx + 1).trim();
 
-                if (!this.startTime) this.startTime = now;
                 const lang = this.detectLanguage(emitText, true);
                 const payload = this.formatResult(emitText, lang);
-                this.lastEndTime = payload.end;
                 this.emit('transcribed', payload);
 
                 this.logger.debug(`ASR final transcription (hard max, split): ${emitText}`);
 
+                // The remainder was received with the last delta.
                 this.accumulatedText = ' ' + remaining;
-                this.startTime = now;
+                this._segmentStartMs = this._lastDeltaMs;
                 this._lastLangCheckLen = 0;
                 return;
             }
@@ -731,14 +745,13 @@ class OpenAIStreamingTranscriber extends EventEmitter {
 
         const lang = this.detectLanguage(emitText, true);
         const payload = this.formatResult(emitText, lang);
-        this.lastEndTime = payload.end;
         this.emit('transcribed', payload);
 
         this.logger.debug(`ASR final transcription (sentence boundary): ${emitText}`);
 
         // Keep remainder for next segment
         this.accumulatedText = ' ' + remaining;
-        this.startTime = Date.now();
+        this._segmentStartMs = this._lastDeltaMs;
         this._lastLangCheckLen = 0;
         this._draining = false;
     }
@@ -746,6 +759,9 @@ class OpenAIStreamingTranscriber extends EventEmitter {
     transcribe(buffer) {
         // Ensure we have a Node.js Buffer (CircularBuffer returns Uint8Array)
         const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+        // Every received byte counts, sent or not: the timeline follows the
+        // recording, not the server session.
+        this._audioClockMs += buf.length / PCM_BYTES_PER_MS;
 
         if (this._vadWatchdog) {
             this._vadWatchdog.ingest(buf, Date.now());
@@ -754,7 +770,7 @@ class OpenAIStreamingTranscriber extends EventEmitter {
             if (this._resessionDeferred && this._vadWatchdog.speechOnset()) {
                 this._resessionDeferred = false;
                 this.logger.warn('Speech resumed: re-session (fresh server session)');
-                this.start();
+                this._connect();
             }
         }
 

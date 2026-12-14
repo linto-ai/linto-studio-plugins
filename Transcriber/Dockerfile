@@ -24,6 +24,7 @@ RUN apt-get update && apt-get install -y \
         libsrt-gnutls-dev \
         libssl-dev \
         netcat-openbsd \
+        espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 
 # Download AWS credential helper for IAM Roles Anywhere (v1.7.1 supports --pkcs8-password)

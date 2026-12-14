@@ -177,8 +177,9 @@ module.exports = (webserver) => {
                 await Model.ChannelTemplate.destroy({
                     where: {
                         sessionTemplateId: sessionTemplate.id
-                    }
-                }, { transaction });
+                    },
+                    transaction
+                });
 
                 // Recreate channels
                 for (const channel of channels) {

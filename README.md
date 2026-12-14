@@ -156,6 +156,25 @@ curl -X PUT http://localhost:8000/v1/sessions/{sessionId}/pause
 curl -X PUT http://localhost:8000/v1/sessions/{sessionId}/resume
 ```
 
+### Channel hotwords
+
+A channel of a session or of a session template may carry `hotwords`, the terms of a dictionary (proper nouns, domain terms), as an array of strings:
+
+```
+{
+  "name": "test session",
+  "channels": [
+    {
+      "name": "test channel",
+      "transcriberProfileId": 1,
+      "hotwords": ["Linagora", "Camille Bizeul", "Voxtral"]
+    }
+  ]
+}
+```
+
+Session-API accepts at most 200 terms; each term is trimmed, must not be empty, holds at most 60 characters and no comma (the limits of the LinTO Studio dictionaries). Anything else returns HTTP 400. An empty list is stored as `null`. Like the other channel settings, the terms can only change before the session starts. They are sent to the Transcriber with the channel in the retained `system/out/sessions/statuses` snapshot (`channels[].hotwords`); no Transcriber uses them yet.
+
 
 ## Routes
 

@@ -122,13 +122,14 @@ describe('PUT /sessions/:id channel column whitelist', () => {
     it('still forwards every legitimate client field', async () => {
         await run({
             id: CHANNEL_ID, name: 'n', keepAudio: true, diarization: true, compressAudio: true,
-            enableLiveTranscripts: false, meta: { k: 'v' },
+            enableLiveTranscripts: false, hotwords: ['Linagora'], meta: { k: 'v' },
         });
         const { data } = channelUpdates.find((u) => u.opts.where.id === CHANNEL_ID && 'name' in u.data);
         assert.deepStrictEqual(
             Object.keys(data).sort(),
-            ['compressAudio', 'diarization', 'enableLiveTranscripts', 'keepAudio', 'meta', 'name', 'sessionId'].sort()
+            ['compressAudio', 'diarization', 'enableLiveTranscripts', 'hotwords', 'keepAudio', 'meta', 'name', 'sessionId'].sort()
         );
         assert.deepStrictEqual(data.meta, { k: 'v' });
+        assert.deepStrictEqual(data.hotwords, ['Linagora']);
     });
 });

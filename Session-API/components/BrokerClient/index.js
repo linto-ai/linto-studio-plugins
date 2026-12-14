@@ -67,7 +67,7 @@ class BrokerClient extends Component {
         {
           model: Model.Channel,
           as: 'channels',
-          attributes: ['id', 'translations', 'streamEndpoints', 'streamStatus', 'diarization', 'keepAudio', 'compressAudio', 'enableLiveTranscripts', 'lastSegmentId'],
+          attributes: ['id', 'translations', 'streamEndpoints', 'streamStatus', 'diarization', 'keepAudio', 'hotwords', 'compressAudio', 'enableLiveTranscripts', 'lastSegmentId'],
           include: [{
             model: Model.TranscriberProfile,
             attributes: ['config'],

@@ -1,5 +1,5 @@
 const { Model, logger } = require("live-srt-lib")
-const { ApiError, validateTranslations, resolveTranscriberProfile } = require('./translationHelpers');
+const { ApiError, validateTranslations, validateHotwords, resolveTranscriberProfile } = require('./translationHelpers');
 
 function parseBoolean(v) {
     if (v === "true" || v === true) {
@@ -114,6 +114,7 @@ module.exports = (webserver) => {
                 // Create channel templates
                 for (const channel of channels) {
                     const translations = validateTranslations(channel.translations);
+                    const hotwords = validateHotwords(channel.hotwords);
                     const transcriberProfile = await resolveTranscriberProfile(channel.transcriberProfileId, transaction);
                     const languages = transcriberProfile ? transcriberProfile.config.languages.map(language => language.candidate) : []
                     await Model.ChannelTemplate.create({
@@ -124,6 +125,7 @@ module.exports = (webserver) => {
                         enableLiveTranscripts: transcriberProfile ? (channel.enableLiveTranscripts ?? true) : false,
                         languages: languages,
                         translations: translations,
+                        hotwords: hotwords,
                         sessionTemplateId: sessionTemplate.id,
                         transcriberProfileId: transcriberProfile ? transcriberProfile.id : null,
                         name: channel.name,
@@ -184,6 +186,7 @@ module.exports = (webserver) => {
                 // Recreate channels
                 for (const channel of channels) {
                     const translations = validateTranslations(channel.translations);
+                    const hotwords = validateHotwords(channel.hotwords);
                     const transcriberProfile = await resolveTranscriberProfile(channel.transcriberProfileId, transaction);
                     const languages = transcriberProfile ? transcriberProfile.config.languages.map(language => language.candidate) : []
                     await Model.ChannelTemplate.create({
@@ -194,6 +197,7 @@ module.exports = (webserver) => {
                         enableLiveTranscripts: transcriberProfile ? (channel.enableLiveTranscripts ?? true) : false,
                         languages: languages,
                         translations: translations,
+                        hotwords: hotwords,
                         sessionTemplateId: sessionTemplate.id,
                         transcriberProfileId: transcriberProfile ? transcriberProfile.id : null,
                         name: channel.name,

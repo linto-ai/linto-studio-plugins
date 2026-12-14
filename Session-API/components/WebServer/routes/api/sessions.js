@@ -1,5 +1,5 @@
 const { Model, logger } = require("live-srt-lib")
-const { ApiError, validateTranslations, enrichTranslations, hasNoTranscriberProfile, resolveTranscriberProfile } = require('./translationHelpers');
+const { ApiError, validateTranslations, validateHotwords, enrichTranslations, hasNoTranscriberProfile, resolveTranscriberProfile } = require('./translationHelpers');
 
 // Fields a client may set via PUT/PATCH on /sessions/:id.
 // System-managed fields (id, status, startTime, endTime, pausedAt, erroredOn,
@@ -11,7 +11,7 @@ const ALLOWED_SESSION_FIELDS = ['name', 'scheduleOn', 'endOn', 'autoStart', 'aut
 // lastSegmentId are written by the Scheduler, streamEndpoints and languages are
 // derived here, audioFile by the Transcriber, sessionId by the route) and must
 // never be settable from the request body.
-const ALLOWED_CHANNEL_FIELDS = ['name', 'keepAudio', 'diarization', 'compressAudio', 'enableLiveTranscripts', 'transcriberProfileId', 'translations', 'meta'];
+const ALLOWED_CHANNEL_FIELDS = ['name', 'keepAudio', 'diarization', 'compressAudio', 'enableLiveTranscripts', 'transcriberProfileId', 'translations', 'hotwords', 'meta'];
 
 function pickAllowedChannelFields(channel) {
     return Object.fromEntries(
@@ -503,6 +503,7 @@ module.exports = (webserver) => {
                 // Create channels
                 for (const [index, channel] of channels.entries()) {
                     const validatedTranslations = validateTranslations(channel.translations);
+                    const hotwords = validateHotwords(channel.hotwords);
 
                     const transcriberProfile = await resolveTranscriberProfile(channel.transcriberProfileId, transaction);
                     const keepAudio = channel.keepAudio ?? true;
@@ -523,6 +524,7 @@ module.exports = (webserver) => {
                         enableLiveTranscripts: transcriberProfile ? (channel.enableLiveTranscripts ?? true) : false,
                         languages: languages, //array of BCP47 language tags from transcriber profile
                         translations: translations,
+                        hotwords: hotwords,
                         streamStatus: 'inactive',
                         sessionId: session.id,
                         transcriberProfileId: transcriberProfile ? transcriberProfile.id : null,
@@ -615,6 +617,10 @@ module.exports = (webserver) => {
                             updatedAttrs.translations = profile ? await enrichTranslations(validated, profile) : validated;
                         }
 
+                        if ('hotwords' in updatedChannel) {
+                            updatedAttrs.hotwords = validateHotwords(updatedChannel.hotwords);
+                        }
+
                         if (updatedChannel.compressAudio === false && updatedChannel.keepAudio === false) {
                             throw new ApiError(400, "Compress audio is not enabled and keep audio is not enabled on channel");
                         }
@@ -673,6 +679,7 @@ module.exports = (webserver) => {
                     }
 
                     const validatedTranslations = validateTranslations(channel.translations);
+                    const hotwords = validateHotwords(channel.hotwords);
 
                     const transcriberProfile = await resolveTranscriberProfile(channel.transcriberProfileId, transaction);
                     const keepAudio = channel.keepAudio ?? true;
@@ -694,6 +701,7 @@ module.exports = (webserver) => {
                         enableLiveTranscripts: transcriberProfile ? (channel.enableLiveTranscripts ?? true) : false,
                         languages: languages, //array of BCP47 language tags from transcriber profile
                         translations: translations,
+                        hotwords: hotwords,
                         streamStatus: 'inactive',
                         sessionId: session.id,
                         transcriberProfileId: transcriberProfile ? transcriberProfile.id : null,

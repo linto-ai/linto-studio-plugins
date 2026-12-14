@@ -105,6 +105,18 @@
                 },
                 "default": []
             },
+            "hotwords": {
+                "type": "array",
+                "nullable": true,
+                "description": "Dictionary terms (proper nouns, domain terms) sent to the Transcriber with the channel. At most 200 terms; each term is trimmed, must not be empty, holds at most 60 characters and no comma. Any other value returns HTTP 400. An empty list is stored as null.",
+                "maxItems": 200,
+                "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                },
+                "default": null
+            },
             "keepAudio": {
                 "type": "boolean",
                 "description": "Save audio",

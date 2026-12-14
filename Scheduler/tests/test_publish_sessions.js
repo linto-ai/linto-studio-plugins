@@ -16,7 +16,7 @@ describe('BrokerClient.publishSessions()', () => {
                     findAllCallArgs = args;
                     // Return one session per status to also exercise the publish payload.
                     return [
-                        { id: 's1', status: 'active', channels: [] },
+                        { id: 's1', status: 'active', channels: [{ id: 1, hotwords: ['Linagora', 'Voxtral'] }] },
                         { id: 's2', status: 'ready', channels: [] },
                         { id: 's3', status: 'paused', channels: [] },
                     ];
@@ -52,5 +52,12 @@ describe('BrokerClient.publishSessions()', () => {
         assert.ok(Array.isArray(findAllCallArgs.include));
         const channelInclude = findAllCallArgs.include.find(i => i.as === 'channels');
         assert.ok(channelInclude, 'expected an include for channels alias');
+    });
+
+    it('sends the channel hotwords to the transcribers', () => {
+        const channelInclude = findAllCallArgs.include.find(i => i.as === 'channels');
+        assert.ok(channelInclude.attributes.includes('hotwords'));
+        const pub = mqttPublishes.find(p => p.topic === 'system/out/sessions/statuses');
+        assert.deepStrictEqual(pub.payload[0].channels[0].hotwords, ['Linagora', 'Voxtral']);
     });
 });

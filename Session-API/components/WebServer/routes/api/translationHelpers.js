@@ -82,6 +82,29 @@ function validateTranslations(translations) {
     return validated;
 }
 
+// Same limits as the hotword dictionaries of LinTO Studio.
+const HOTWORDS_MAX_TERMS = 200;
+const HOTWORD_MAX_LENGTH = 60;
+
+function validateHotwords(hotwords) {
+    if (hotwords == null) return null;
+    if (!Array.isArray(hotwords)) throw new ApiError(400, "hotwords must be an array of strings or null");
+    if (hotwords.length > HOTWORDS_MAX_TERMS) {
+        throw new ApiError(400, `hotwords holds ${hotwords.length} terms, at most ${HOTWORDS_MAX_TERMS} are allowed`);
+    }
+    const terms = hotwords.map((term, index) => {
+        if (typeof term !== 'string') throw new ApiError(400, `hotwords[${index}] must be a string`);
+        const trimmed = term.trim();
+        if (trimmed === '') throw new ApiError(400, `hotwords[${index}] is empty`);
+        if (trimmed.length > HOTWORD_MAX_LENGTH) {
+            throw new ApiError(400, `hotwords[${index}] is longer than ${HOTWORD_MAX_LENGTH} characters`);
+        }
+        if (trimmed.includes(',')) throw new ApiError(400, `hotwords[${index}] must not contain a comma`);
+        return trimmed;
+    });
+    return terms.length > 0 ? terms : null;
+}
+
 function bcp47Equal(a, b) {
     if (typeof a !== 'string' || typeof b !== 'string') return false;
     if (!bcp47.check(a) || !bcp47.check(b)) return a.toLowerCase() === b.toLowerCase();
@@ -118,6 +141,7 @@ async function enrichTranslations(validatedTranslations, transcriberProfile) {
 module.exports = {
     ApiError,
     validateTranslations,
+    validateHotwords,
     bcp47Equal,
     enrichTranslations,
     hasNoTranscriberProfile,

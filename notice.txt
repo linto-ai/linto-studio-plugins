@@ -1154,3 +1154,19 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================================
+FrequencyWords
+----------------
+https://github.com/hermitdave/FrequencyWords
+
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Copyright (c) 2016 Hermit Dave
+
+Transcriber/hotwords/data/fr/common-words.txt and Transcriber/hotwords/data/en/common-words.txt are
+adapted from content/2018/fr/fr_50k.txt and content/2018/en/en_50k.txt (frequency lists built from
+OpenSubtitles 2018, http://opus.nlpl.eu/OpenSubtitles2018.php): reduced to one lowercase word per line,
+without the counts and without the entries that are not words. They are distributed under the same
+CC BY-SA 4.0 licence.
+
+========================================================================================

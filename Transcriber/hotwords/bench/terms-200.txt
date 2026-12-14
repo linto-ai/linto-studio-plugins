@@ -1,0 +1,200 @@
+Linagora
+LinTO
+Twake
+Camille Bizeul
+Voxtral
+Issy-les-Moulineaux
+Macron
+Kubernetes
+Scaleway
+Nextcloud
+OpenStack
+Grafana
+Kaldi
+Jitsi
+Mattermost
+Keycloak
+Ansible
+Bpifrance
+Thibault Kervella
+Pyannote
+Boulogne-Billancourt
+Prometheus
+Elasticsearch
+Kibana
+Logstash
+PostgreSQL
+MongoDB
+Redis
+RabbitMQ
+Mosquitto
+Kafka
+Terraform
+Helm
+Argo
+Jenkins
+GitLab
+GitHub
+Docker
+Podman
+Traefik
+Nginx
+Caddy
+Proxmox
+Ceph
+MinIO
+Vault
+Consul
+Nomad
+Zabbix
+Nagios
+Sentry
+Matomo
+Odoo
+Dolibarr
+Rocket.Chat
+Zulip
+BigBlueButton
+OnlyOffice
+Collabora
+LibreOffice
+Thunderbird
+Firefox
+Chromium
+Debian
+Ubuntu
+Fedora
+Alpine
+Raspbian
+Kotlin
+TypeScript
+JavaScript
+Svelte
+Angular
+Django
+FastAPI
+Flask
+Laravel
+Symfony
+Spring Boot
+Quarkus
+Hibernate
+Sequelize
+Mocha
+Vitest
+Selenium
+Cypress
+Storybook
+Webpack
+Rollup
+Esbuild
+Deno
+Bun
+Wasmtime
+Tokio
+Actix
+Hugging Face
+Gemma
+Qwen
+Phi-Mini
+Whisperx
+NeMo Canary
+Parakeet
+Wav2Vec
+SpeechBrain
+Silero
+Coqui
+Piper
+Voxpopuli
+Europarl
+Kyutai
+Moshi
+Seamless
+Opus-MT
+TranslateGemma
+DeepL
+Systran
+Reverso
+Lingvanex
+Yannig Houarner
+Dorian Laouénan
+Sébastien Morvan
+Gwenaëlle Le Floc'h
+Maëlys Quéré
+Tanguy Kerhervé
+Clémence Delattre
+Aurélien Vasseur
+Ludivine Charpentier
+Bastien Lefebvre
+Océane Guillou
+Killian Le Goff
+Nolwenn Tanguy
+Erwan Pennec
+Soizic Le Bihan
+Yannick Cadiou
+Gaëtan Bescond
+Loïc Riou
+Solenn Kerjean
+Ronan Caradec
+Morgane Le Meur
+Tristan Abgrall
+Enora Guivarc'h
+Corentin Prigent
+Mathurin Le Roux
+Anaïs Stéphan
+Bertille Jaouen
+Hervé Coatanéa
+Brieuc Lozac'h
+Malo Créach
+Ophélie Kerouanton
+Jean-Yves Le Drian
+Agnès Pannier-Runacher
+Élisabeth Borne
+Gabriel Attal
+Michel Barnier
+François Bayrou
+Sébastien Lecornu
+Clara Chappaz
+Bruno Le Maire
+Thierry Breton
+Ursula von der Leyen
+Roberta Metsola
+Kaja Kallas
+Teresa Ribera
+Henna Virkkunen
+Valdis Dombrovskis
+Strasbourg-Entzheim
+Saint-Quentin-en-Yvelines
+Montigny-le-Bretonneux
+Guyancourt
+Vélizy-Villacoublay
+Rueil-Malmaison
+Courbevoie
+Nanterre
+Gennevilliers
+Saclay
+Palaiseau
+Massy-Palaiseau
+Sophia Antipolis
+Grenoble-Alpes
+Toulouse-Blagnac
+Mérignac
+Villeurbanne
+Schiltigheim
+Illkirch-Graffenstaden
+Berlaymont
+Charlemagne
+Justus Lipsius
+DG SCIC
+DG Connect
+DINUM
+ANSSI
+SecNumCloud
+Cnil
+Arcep
+Etalab
+Tchap
+Grist
+Visio Numérique
+FranceConnect
+ProConnect

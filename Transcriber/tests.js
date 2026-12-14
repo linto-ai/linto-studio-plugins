@@ -48,6 +48,9 @@ require('./tests/test_perstream_recording.js');
 require('./tests/test_perstream_timeline.js');
 require('./tests/test_rtmp_stream_path.js');
 require('./tests/test_private_session_id.js');
+require('./tests/test_hotwords_phonemes.js');
+require('./tests/test_hotwords_corrector.js');
+require('./tests/test_hotwords_phonetizer.js');
 
 
 describe('CircularBuffer', () => {

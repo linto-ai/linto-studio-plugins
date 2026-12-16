@@ -29,7 +29,8 @@
                   "public",
                   "organization",
                   "private",
-                  "user"
+                  "user",
+                  "user-public"
               ],
               "default": "private"
             },
@@ -85,7 +86,8 @@
                   "public",
                   "organization",
                   "private",
-                  "user"
+                  "user",
+                  "user-public"
               ],
               "default": "private"
             },
@@ -168,7 +170,8 @@
                   "public",
                   "organization",
                   "private",
-                  "user"
+                  "user",
+                  "user-public"
               ],
               "default": "private"
             },
@@ -562,7 +565,7 @@
                     "visibility": {
                         "type": "string",
                         "description": "Visibility of the parent session",
-                        "enum": ["public", "organization", "private", "user"]
+                        "enum": ["public", "organization", "private", "user", "user-public"]
                     },
                     "totalClosedCaptions": {
                         "type": "integer",

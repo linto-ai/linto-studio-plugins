@@ -100,31 +100,43 @@
         {
           "in": "query",
           "name": "visibility",
-          "description": "Search for sessions with a specific visibility.",
+          "description": "Only the sessions with one of these visibilities, comma separated.",
           "required": false,
+          "style": "form",
+          "explode": false,
           "schema": {
-            "type": "string",
-            "enum": [
-              "private",
-              "organization",
-              "public",
-              "user"
-            ]
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "private",
+                "organization",
+                "public",
+                "user",
+                "user-public"
+              ]
+            }
           }
         },
         {
           "in": "query",
           "name": "excludeVisibility",
-          "description": "Exclude sessions with a specific visibility.",
+          "description": "Leave out the sessions with one of these visibilities, comma separated.",
           "required": false,
+          "style": "form",
+          "explode": false,
           "schema": {
-            "type": "string",
-            "enum": [
-              "private",
-              "organization",
-              "public",
-              "user"
-            ]
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "private",
+                "organization",
+                "public",
+                "user",
+                "user-public"
+              ]
+            }
           }
         },
         {

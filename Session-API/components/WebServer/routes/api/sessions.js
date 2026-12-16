@@ -399,8 +399,8 @@ module.exports = (webserver) => {
             const searchName = req.query.searchName
             const statusList = req.query.statusList ? req.query.statusList.split(',') : null
             const organizationId = req.query.organizationId;
-            const visibility = req.query.visibility;
-            const excludeVisibility = req.query.excludeVisibility;
+            const visibility = req.query.visibility ? req.query.visibility.split(',') : null;
+            const excludeVisibility = req.query.excludeVisibility ? req.query.excludeVisibility.split(',') : null;
             const scheduleOn = req.query.scheduleOn;
             const endOn = req.query.endOn;
 
@@ -419,11 +419,11 @@ module.exports = (webserver) => {
             }
 
             if (visibility) {
-                where.visibility = visibility;
+                where.visibility = { [Model.Op.in]: visibility };
             }
 
             if (excludeVisibility) {
-                where.visibility = { ...where.visibility, [Model.Op.ne]: excludeVisibility };
+                where.visibility = { ...where.visibility, [Model.Op.notIn]: excludeVisibility };
             }
 
             if (scheduleOn && scheduleOn.before) {

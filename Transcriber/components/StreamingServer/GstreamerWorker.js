@@ -67,7 +67,7 @@ function getRTMPPipeline(streamPath) {
     ! avdec_aac
     ! audioconvert
     ! audioresample
-    ! audio/x-raw,format=S16LE,channels=1
+    ! audio/x-raw,format=S16LE,channels=1,rate=16000
     ! appsink name=sink sync=false drop=false
     `;
     return `rtmpsrc location=rtmp://127.0.0.1:${process.env.STREAMING_RTMP_TCP_PORT}${parsed.safePath} ${transcodePipelineString}`;

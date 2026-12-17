@@ -22,6 +22,9 @@ _2026_12_04_
 - VisioBotService
   - A bot gives up on the transcriber only after 2 minutes without a stream (`VISIOBOT_WS_RECONNECT_WINDOW_MS`), its backoff capped at 15 s before jitter (`VISIOBOT_WS_RECONNECT_MAX_DELAY_MS`): the 3 retries alone ended it within 7 to 14 s, as on the BotService (#46)
   - A reconnect resets the backoff once its stream has held 10 s (`VISIOBOT_WS_STABLE_MS`), not on its ack: a transcriber that acked then closed each stream kept the bot reconnecting forever (#46)
+  - A room LiveKit closed (everyone left) or deleted ends the meeting, not the bot: no `livekit-disconnected` bot-error any more. The bot leaves at once and asks the Scheduler to end the session `ROOM_CLOSED_END_SESSION_DELAY_SECONDS` later (300 s), unless the session's owner stopped it first. Visio stops it on the same room end, which names the conversation; when Visio missed the room's end, the session used to stay open with nothing to end it
+- Scheduler
+  - A `stopbot` with `endSession` for a bot already removed is logged at info level, not as an error: its session was left to its owner
 
 # 1.6.0
 

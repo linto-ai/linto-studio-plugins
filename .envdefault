@@ -77,6 +77,8 @@ VISIOBOT_HEALTHCHECK_HTTP=8081 # HTTP port for the liveness endpoint
 # EMPTY_MEETING_TIMEOUT_SECONDS (leave + END the session that long after the last
 # participant left) and JOIN_TIMEOUT_SECONDS (leave as a 'join-timeout' bot-error
 # when nobody was ever seen after the join). One .env line tunes both bot families.
+# ROOM_CLOSED_END_SESSION_DELAY_SECONDS=300 # native bot only: once LiveKit closed
+# the room, END the session that long after unless Visio stopped it first.
 # BOT_CAPABILITIES=visio-native # capability the Scheduler routes visio bots on.
 # Defaults to "visio-native" IN THE VISIOBOT PROCESS — set it per service only (see
 # the warning in the BotService section above), never globally in this file.

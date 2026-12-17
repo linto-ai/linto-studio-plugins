@@ -24,7 +24,11 @@ from urllib.parse import urlsplit
 import paho.mqtt.client as mqtt
 
 from bot.captions import topic_kind
-from bot.livekit_bot import LiveKitBot
+from bot.livekit_bot import LiveKitBot, _env_timeout_seconds
+
+# Once LiveKit closed a room, end its session this long after, unless the
+# session's owner stopped it first (Visio stops it on the same room end).
+DEFAULT_ROOM_CLOSED_END_SESSION_DELAY_S = 300
 
 HEARTBEAT_S = 15
 
@@ -110,6 +114,10 @@ class BrokerClient:
             for c in os.environ.get("BOT_CAPABILITIES", "visio-native").split(",")
             if c.strip()
         ]
+        self.room_closed_end_session_delay_s = _env_timeout_seconds(
+            "ROOM_CLOSED_END_SESSION_DELAY_SECONDS",
+            DEFAULT_ROOM_CLOSED_END_SESSION_DELAY_S,
+        )
         self.broker_host = os.environ.get("BROKER_HOST", "mosquitto")
         self.broker_port = int(os.environ.get("BROKER_PORT", "1883"))
         # When true, the join token MUST come from the startbot payload (Meet-minted,
@@ -464,6 +472,9 @@ class BrokerClient:
             bot.on_join_timeout = (
                 lambda b=bot: self._on_join_timeout(b, key, session_id, channel_id, bot_id)
             )
+            bot.on_room_closed = (
+                lambda b=bot: self._on_room_closed(b, key, session_id, channel_id, bot_id)
+            )
             ok = await bot.start()
             if not ok:
                 raise RuntimeError("LiveKit/transcriber connect failed")
@@ -600,6 +611,30 @@ class BrokerClient:
         )
         self._request_scheduler_cleanup(bot_id, end_session=True)
         await self.stop_bot(session_id, channel_id)
+
+    async def _on_room_closed(self, bot, key, session_id, channel_id, bot_id) -> None:
+        """LiveKit closed the room: the meeting is over. The bot goes now; the
+        session ends after ROOM_CLOSED_END_SESSION_DELAY_SECONDS. Its owner
+        (Visio, on the same room end) normally stops it first, removing the
+        bot: the Scheduler then finds no bot and leaves the session to it. The
+        delay keeps that stop, which names the conversation, ahead; without it
+        (the owner missed the room's end), the session still ends."""
+        if self.bots.get(key) is not bot:
+            return
+        delay = getattr(
+            self,
+            "room_closed_end_session_delay_s",
+            float(DEFAULT_ROOM_CLOSED_END_SESSION_DELAY_S),
+        )
+        print(
+            f"visio-bot-service: bot {key} (botId {bot_id}) room closed, leaving; "
+            f"the session ends in {delay:g}s unless its owner stops it first",
+            flush=True,
+        )
+        await self.stop_bot(session_id, channel_id)
+        asyncio.get_running_loop().call_later(
+            delay, self._request_scheduler_cleanup, bot_id, True
+        )
 
     async def _on_join_timeout(self, bot, key, session_id, channel_id, bot_id) -> None:
         if self.bots.get(key) is not bot:

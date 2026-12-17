@@ -742,7 +742,13 @@ class BrokerClient extends Component {
     try {
       logger.debug(`Stopping bot ${botId}`);
       const bot = await Model.Bot.findByPk(botId, { include: Model.Channel });
-      if (!bot) { logger.error(`Bot ${botId} not found`); return; }
+      if (!bot) {
+        // An end asked once the room closed finds the bot already removed by
+        // the session's owner, which ended the session itself: expected.
+        if (endSession) logger.info(`Bot ${botId} already removed; its session is left to its owner`);
+        else logger.error(`Bot ${botId} not found`);
+        return;
+      }
       const channel = bot.channel;
 
       this.forgetBot(bot.id);

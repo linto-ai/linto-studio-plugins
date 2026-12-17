@@ -57,6 +57,12 @@ CAPTION_ERROR_WARN_EVERY = 100
 #     join (wrong room, empty room), so the empty-meeting timer never arms. That
 #     leave is a FAILURE (join-timeout), not a clean end of meeting.
 DEFAULT_EMPTY_MEETING_TIMEOUT_S = 60
+
+# livekit.rtc.DisconnectReason values that mean the meeting itself is over:
+# ROOM_DELETED (5, deleted through the API) and ROOM_CLOSED (10, LiveKit closed
+# it once every participant had left). Any other reason is the bot losing its
+# link, a failure.
+ROOM_OVER_REASONS = frozenset({5, 10})
 DEFAULT_JOIN_TIMEOUT_S = 120
 
 
@@ -101,10 +107,11 @@ class LiveKitBot:
     _empty_meeting_timeout_s = float(DEFAULT_EMPTY_MEETING_TIMEOUT_S)
     _join_timeout_s = float(DEFAULT_JOIN_TIMEOUT_S)
     # Owner hooks (BrokerClient): called with no argument on the loop when the
-    # meeting emptied out / when the join watchdog fired. Without an owner the bot
-    # simply disposes itself.
+    # meeting emptied out / when the join watchdog fired / when LiveKit closed the
+    # room. Without an owner the bot simply disposes itself.
     on_meeting_empty = None
     on_join_timeout = None
+    on_room_closed = None
 
     def __init__(
         self,
@@ -227,6 +234,7 @@ class LiveKitBot:
         )
         self.on_meeting_empty = None
         self.on_join_timeout = None
+        self.on_room_closed = None
 
         self.room = rtc.Room()
         self.transcriber = TranscriberStream(
@@ -739,7 +747,10 @@ class LiveKitBot:
     async def _leave(self, kind: str) -> None:
         """Hand the leave to the owner (BrokerClient asks the Scheduler to end /
         clean the session, then stops us); with no owner, dispose ourselves."""
-        hook = self.on_meeting_empty if kind == "meeting-empty" else self.on_join_timeout
+        hook = {
+            "meeting-empty": self.on_meeting_empty,
+            "room-closed": self.on_room_closed,
+        }.get(kind, self.on_join_timeout)
         if hook is None:
             await self.dispose()
             return
@@ -775,8 +786,17 @@ class LiveKitBot:
         yet it holds a Transcriber socket, its pumps and a slot in activeBots."""
         if self._closing or self._failing:
             return  # our own dispose() also emits this event
-        self._failing = True
         reason = args[0] if args else "unknown"
+        if reason in ROOM_OVER_REASONS:
+            # Not a failure: the meeting is over. The owner ends the session.
+            print(
+                f"LiveKitBot: room {self.room_name} closed ({reason}) — the "
+                "meeting is over",
+                flush=True,
+            )
+            self._spawn_leave("room-closed")
+            return
+        self._failing = True
         print(
             f"LiveKitBot: room {self.room_name} disconnected ({reason}) — "
             "tearing the bot down",

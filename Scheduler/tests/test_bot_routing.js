@@ -312,6 +312,19 @@ describe('BrokerClient bot routing (BotService)', () => {
       } finally { uninstallMocks(); }
     });
 
+    it('an end asked for a bot its owner already removed is expected, not an error', async () => {
+      const model = buildModel({
+        Bot: { findByPk: async () => null, destroy: async () => [0, []] }
+      });
+      const { instance, mqttPublishes, logs } = await loadBrokerClient({ model });
+      try {
+        await instance.stopBot(42, { endSession: true });
+        assert.ok(logs.some(l => l.level === 'info' && /Bot 42 already removed/.test(l.msg)));
+        assert.ok(!logs.some(l => l.level === 'error'));
+        assert.equal(mqttPublishes.filter(p => p.topic.startsWith('botservice/in/') || p.topic.startsWith('system/out/sessions')).length, 0);
+      } finally { uninstallMocks(); }
+    });
+
     it('endSession terminates the session and publishes sessions/ended (auto-leave = manual stop)', async () => {
       const sessionUpdates = [];
       const channelUpdates = [];

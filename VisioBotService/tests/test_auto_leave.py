@@ -9,7 +9,11 @@
   - JOIN_TIMEOUT_SECONDS: nobody was EVER seen after the join -> leave as a
     FAILURE ('join-timeout' bot-error + cleanup WITHOUT ending the session);
   - any join disarms both timers; dispose() cancels them; without an owner hook
-    the bot disposes itself.
+    the bot disposes itself;
+  - LiveKit closed (or deleted) the room: the meeting is over, not a failure.
+    The bot leaves at once and the owner ends the session
+    ROOM_CLOSED_END_SESSION_DELAY_SECONDS later, unless the session's owner
+    (Visio) stopped it first.
 
 The heavy runtime deps are stubbed in sys.modules like in the sibling suites and
 the bot is built with __new__, so no Room / WS / MQTT connection is ever opened.
@@ -320,6 +324,44 @@ def test_a_raising_hook_still_disposes_the_bot():
     print("ok: a raising hook falls back to self-dispose")
 
 
+# --- room closed by LiveKit ---------------------------------------------------
+def _closed_room(reason):
+    """Drive a 'disconnected' event; return (hook calls, failure reasons)."""
+    bot = _make_bot()
+    closed, failures = [], []
+    bot.on_room_closed = lambda: closed.append(True)
+
+    async def on_failure(reason):
+        failures.append(reason)
+
+    bot.transcriber.on_failure = on_failure
+
+    async def scenario():
+        bot._on_room_disconnected(reason)
+        for _ in range(3):
+            await asyncio.sleep(0)
+
+    with redirect_stdout(io.StringIO()):
+        _run(scenario())
+    return closed, failures
+
+
+def test_a_closed_room_is_the_end_of_the_meeting():
+    for reason in (10, 5):  # ROOM_CLOSED, ROOM_DELETED
+        closed, failures = _closed_room(reason)
+        assert closed == [True], (reason, closed)
+        assert failures == [], (reason, failures)
+    print("ok: a room closed or deleted by LiveKit goes through the owner's room-closed hook")
+
+
+def test_a_lost_link_is_still_a_failure():
+    for reason in (9, 4, "unknown"):  # SIGNAL_CLOSE, PARTICIPANT_REMOVED
+        closed, failures = _closed_room(reason)
+        assert closed == [], (reason, closed)
+        assert failures == ["livekit-disconnected"], (reason, failures)
+    print("ok: any other disconnect reason stays a livekit-disconnected failure")
+
+
 # --- BrokerClient side -------------------------------------------------------
 class _FakeClient:
     def __init__(self):
@@ -349,6 +391,7 @@ class _OwnedBot:
         self.transcriber = types.SimpleNamespace(on_failure=None)
         self.on_meeting_empty = None
         self.on_join_timeout = None
+        self.on_room_closed = None
         _OwnedBot.instances.append(self)
 
     async def start(self):
@@ -442,6 +485,52 @@ def test_join_timeout_is_a_bot_error_and_does_not_end_the_session():
     print("ok: join-timeout -> bot-error + cleanup without endSession")
 
 
+def test_room_closed_stops_the_bot_now_and_ends_the_session_later():
+    async def scenario():
+        old = broker_client_mod.LiveKitBot
+        broker_client_mod.LiveKitBot = _OwnedBot
+        _OwnedBot.instances = []
+        try:
+            bc = _make_broker()
+            bc.room_closed_end_session_delay_s = 0.05
+            with redirect_stdout(io.StringIO()):
+                await bc.start_bot(_startbot(bot_id=7))
+                bot = bc.bots["S1_2"]
+                assert callable(bot.on_room_closed)
+                await bot.on_room_closed()
+                # The bot goes at once; the owner has the delay to stop the session.
+                assert "S1_2" not in bc.bots
+                assert bot.disposed is True
+                assert _scheduler_stops(bc) == []
+                await asyncio.sleep(0.1)
+            assert _scheduler_stops(bc) == [{"botId": 7, "endSession": True}]
+            assert _bot_errors(bc) == [], "a closed room is a clean end, not an error"
+        finally:
+            broker_client_mod.LiveKitBot = old
+
+    _run(scenario())
+    print("ok: room closed -> bot stopped now, scheduler stopbot endSession=true after the delay")
+
+
+def test_the_room_closed_delay_is_read_from_the_environment():
+    old = os.environ.get("ROOM_CLOSED_END_SESSION_DELAY_SECONDS")
+    try:
+        os.environ["ROOM_CLOSED_END_SESSION_DELAY_SECONDS"] = "42"
+        assert _env_timeout_seconds("ROOM_CLOSED_END_SESSION_DELAY_SECONDS", 300) == 42.0
+        os.environ.pop("ROOM_CLOSED_END_SESSION_DELAY_SECONDS")
+        assert (
+            _env_timeout_seconds(
+                "ROOM_CLOSED_END_SESSION_DELAY_SECONDS",
+                broker_client_mod.DEFAULT_ROOM_CLOSED_END_SESSION_DELAY_S,
+            )
+            == 300.0
+        )
+    finally:
+        if old is not None:
+            os.environ["ROOM_CLOSED_END_SESSION_DELAY_SECONDS"] = old
+    print("ok: ROOM_CLOSED_END_SESSION_DELAY_SECONDS, 300 s by default")
+
+
 def test_a_replaced_bot_cannot_end_the_successors_session():
     async def scenario():
         bc = _make_broker()
@@ -451,6 +540,8 @@ def test_a_replaced_bot_cannot_end_the_successors_session():
         with redirect_stdout(io.StringIO()):
             await bc._on_meeting_empty(stale, "S1_2", "S1", 2, 7)
             await bc._on_join_timeout(stale, "S1_2", "S1", 2, 7)
+            await bc._on_room_closed(stale, "S1_2", "S1", 2, 7)
+            await asyncio.sleep(0)
         assert bc.client.published == []
         assert bc.bots["S1_2"] is live and live.disposed is False
 

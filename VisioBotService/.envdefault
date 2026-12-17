@@ -33,6 +33,10 @@ EMPTY_MEETING_TIMEOUT_SECONDS=60
 # room). That leave is a FAILURE: a 'join-timeout' bot-error is published and the
 # Scheduler is asked to clean the bot row up WITHOUT ending the session.
 JOIN_TIMEOUT_SECONDS=120
+# LiveKit closed the room (everyone left) or it was deleted: the bot leaves at
+# once and asks the Scheduler to END the session this long after, unless the
+# session's owner (Visio) stopped it first, which it does on the same room end.
+ROOM_CLOSED_END_SESSION_DELAY_SECONDS=300
 
 ##### Transcription #####
 # Per-stream diarization: subscribe to each participant's audio track separately and

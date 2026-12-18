@@ -1,0 +1,26 @@
+# Default configuration of the GPU agent
+# Override by creating a .env file in the same directory or by setting environment variables
+
+##### Pools of the node #####
+# JSON list of the pools (one per GPU) and the vLLM engines sharing each of them.
+# Give it inline (GPU_AGENT_POOLS) or as a file (GPU_AGENT_POOLS_FILE), not both. See README.md.
+GPU_AGENT_POOLS=
+GPU_AGENT_POOLS_FILE=
+NODE_NAME= # Keep only the pools whose "node" is this one (Kubernetes: spec.nodeName). Empty = every pool of the list
+
+##### GPU metrics #####
+DCGM_ENDPOINT= # dcgm-exporter /metrics of THIS node, e.g. http://<node>:9400/metrics. Empty = dram_active and throttled published as null
+
+##### Timing #####
+HEALTH_INTERVAL_S=5 # Period of gpu/out/<pool>/health
+SCRAPE_TIMEOUT_S=2 # Per HTTP request, lower than HEALTH_INTERVAL_S
+STATUS_HEARTBEAT_S=60 # The retained status is published again at this period (broker restarted without persistence)
+
+##### MQTT Broker #####
+BROKER_HOST=localhost
+BROKER_PORT=1883
+BROKER_USERNAME=
+BROKER_PASSWORD=
+BROKER_KEEPALIVE=60
+
+LOG_LEVEL=INFO

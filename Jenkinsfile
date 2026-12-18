@@ -50,6 +50,8 @@ def buildAllPlugins(version, commit_sha) {
     // VisioBotService: native LiveKit agent (Python, no Chromium); repo-root context (default '.').
     buildDockerfile('VisioBotService', 'studio-plugins-visio-botservice', version, commit_sha)
     buildDockerfile('TranslatorPython', 'studio-plugins-translator', version, commit_sha, 'TranslatorPython')
+    // GpuAgent: announces the GPU pools of a node and their health on MQTT; context = its folder.
+    buildDockerfile('GpuAgent', 'studio-plugins-gpu-agent', version, commit_sha, 'GpuAgent')
 }
 
 // Best-effort deploy of a freshly built image to the staging cluster (full CI/CD).

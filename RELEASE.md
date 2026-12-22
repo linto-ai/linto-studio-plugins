@@ -9,6 +9,7 @@ _2026_12_04_
 - Transcriber
   - A new SRT connection no longer freezes every SRT stream of the pod: `linto-node-srt` posts one accept at a time on the listener, and that accept no longer blocks when the caller has already left (#44)
   - The circular buffer returns its last `MAX_AUDIO_BUFFER` seconds once it has wrapped: an ASR that became ready after 10.2 s of buffered audio got 0.2 s of it, and nothing after a single packet larger than the buffer
+  - A stream that connects while its session is paused (an SRT encoder reconnecting, a bot rejoining) starts paused: a pause only applied to the ASRs running at that moment, so such a channel transcribed until the next pause
 - Session-API, Scheduler
   - Stopping, deleting or purging a session stops the bots of its channels, through the Scheduler as `DELETE /bots/:id` does, before the rows are deleted; a session the Scheduler ends (`autoEnd`, a bot leaving an empty meeting) stops its other bots too. A bot used to stay in its meeting once its session was deleted, with no row left to stop it (#46)
 - Session-API

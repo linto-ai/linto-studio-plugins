@@ -196,6 +196,7 @@ describe('K2 per-stream recording split', () => {
     inst.channelMarkers = new Map();
     inst.maxAsrPerChannel = StreamingServer._resolveCap(process.env.MAX_CONCURRENT_ASR_PER_CHANNEL);
     inst.channels = new Map();
+    inst.pausedSessions = new Set();
     inst.pendingLeaves = new Map();
     inst.servers = [];
     inst.channelReaperInterval = null;

@@ -94,6 +94,9 @@ class StreamingServer extends Component {
     // Held here so that sweep — and the tests — can clear it.
     this.channelReaperInterval = null;
     this.channelReaperIntervalMs = 60000;
+    // Sessions paused on this instance (pauseSession/resumeSession). A stream
+    // that connects during a pause starts its ASR paused (see session-start).
+    this.pausedSessions = new Set();
     this.init().then(async () => {
       // intialize the streaming servers
       this.initialize();
@@ -162,7 +165,10 @@ class StreamingServer extends Component {
             // K9: `registeredAt` is the reaper's grace anchor — a channel marked
             // here but not yet streaming a single tagged frame must never be
             // collected as an orphan.
-            const ctx = { session, channel, allocator, registeredAt: Date.now() };
+            // A stream connecting during a pause: its lazy sub-ASR are created
+            // paused (#8 path in _getOrCreatePerStreamAsr).
+            const paused = this.pausedSessions.has(session.id);
+            const ctx = { session, channel, allocator, registeredAt: Date.now(), paused };
             this.channels.set(ck, ctx);
             this.latestStreams.set(ck, ctx);
             if (stream !== undefined) this.streamHandles.set(stream, ctx);
@@ -177,7 +183,8 @@ class StreamingServer extends Component {
             // grants per-stream on a keepAudio channel when the bot ships that
             // mixed flow, so this ASR always has a source.
             if (channel.keepAudio) {
-              this._createRecorderAsr(session, channel, ck);
+              const recorder = this._createRecorderAsr(session, channel, ck);
+              if (paused) this._pauseNewAsr(recorder, `${ck}${RECORDER_SUFFIX}`);
             }
             this.emit('session-start', session, channel);
             logger.info(`Session ${session.id}, channel ${channel.id} started (per-stream diarization, lazy ASR${channel.keepAudio ? ', mixed recorder' : ''})`);
@@ -210,6 +217,11 @@ class StreamingServer extends Component {
           }
           const asr = this._wireAsr(session, channel, { initialSegmentId, speakerTracker, diarizationMode },
             `${session.id}_${channel.id}`, session.id, channel.id);
+          // A stream (re)connecting while the session is paused must not
+          // transcribe until the session is resumed.
+          if (this.pausedSessions.has(session.id)) {
+            this._pauseNewAsr(asr, `${session.id}_${channel.id}`);
+          }
           this.latestStreams.set(`${session.id}_${channel.id}`, asr);
           if (stream !== undefined) this.streamHandles.set(stream, asr);
           this.emit('session-start', session, channel);
@@ -416,9 +428,7 @@ class StreamingServer extends Component {
     // #8: a participant speaking for the first time DURING a pause must not leak
     // captions — pause the freshly-created ASR immediately (same mechanism as
     // _applyToSessionASRs). resumeSession re-enables it via the same path.
-    if (ctx.paused) {
-      asr.pause().catch(e => logger.error(`Error pausing lazily-created ASR ${ck}#${effTag}: ${e.message}`));
-    }
+    if (ctx.paused) this._pauseNewAsr(asr, `${ck}#${effTag}`);
     logger.info(`Lazy-created per-stream ASR ${ck}#${effTag} (participant=${participantId || 'overflow'}/${participantName || ''})`);
     return asr;
   }
@@ -1144,13 +1154,23 @@ class StreamingServer extends Component {
   // Record the paused state on every per-stream channel context of the session so
   // a sub-ASR created LAZILY during the pause window (a participant speaking for
   // the first time mid-pause) is paused on creation instead of leaking captions
-  // through a fresh, non-paused ASR (#8). Legacy channels carry no context here
-  // and are unaffected — their single ASR already exists and is (un)paused by
-  // _applyToSessionASRs directly.
+  // through a fresh, non-paused ASR (#8). The session itself is recorded in
+  // pausedSessions so a stream that CONNECTS during the pause (an SRT encoder
+  // reconnecting, a bot rejoining) also starts paused: such a stream had no ASR
+  // and no context when the pause was applied.
   _setSessionPaused(sessionId, paused) {
+    if (paused) this.pausedSessions.add(sessionId);
+    else this.pausedSessions.delete(sessionId);
     for (const [ck, ctx] of this.channels) {
       if (ck.startsWith(`${sessionId}_`)) ctx.paused = paused;
     }
+  }
+
+  // Pause an ASR created while its session is paused. pause() is chained after
+  // the ASR's init(), so it applies once the provider is up.
+  _pauseNewAsr(asr, key) {
+    asr.pause().catch(e => logger.error(`Error pausing ASR ${key} created during a pause: ${e.message}`));
+    logger.info(`ASR ${key} created during a pause: started paused`);
   }
 
   pauseSession(sessionId) {

@@ -321,6 +321,7 @@ describe('StreamingServer per-stream demux', () => {
     inst.channelMarkers = new Map();
     inst.maxAsrPerChannel = StreamingServer._resolveCap(process.env.MAX_CONCURRENT_ASR_PER_CHANNEL);
     inst.channels = new Map();
+    inst.pausedSessions = new Set();
     inst.emitted = [];
     inst.emit = (...args) => { inst.emitted.push(args); return true; };
     return inst;
